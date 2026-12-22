@@ -1,0 +1,317 @@
+/* The page is the door of a switch cabinet: light grey paint, DIN lettering,
+   one big breaker. When the power goes, the room is dark at once, and what
+   the disk holds for good is all that still glows. */
+
+:root {
+  --panel: #cbd0cc;
+  --enamel: #eef1ee;
+  --bakelite: #2b1d17;
+  --ember: #d2491a;
+  --flame: #ffc63d;
+  --room: #140d0a;
+  --ash: #a89c94;
+
+  --bg: var(--panel);
+  --ink: var(--bakelite);
+  --soft: #54463d;
+  --field: var(--enamel);
+  --line: #9ba39d;
+  --slot: rgba(43, 29, 23, .11);
+
+  --din: Bahnschrift, "DIN Alternate", "Roboto Condensed", "sans-serif-condensed", sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --code: ui-monospace, "Cascadia Mono", Consolas, Menlo, "Roboto Mono", monospace;
+}
+
+[data-power="off"] {
+  color-scheme: dark;
+  --bg: var(--room);
+  --ink: #f1e9e3;
+  --soft: var(--ash);
+  --field: #231813;
+  --line: #4b3c33;
+  --slot: rgba(168, 156, 148, .1);
+}
+
+* { box-sizing: border-box; min-width: 0; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1.0625rem/1.5 var(--text);
+  overflow-wrap: break-word;
+  transition: background-color .5s ease-in, color .5s ease-in;
+}
+
+/* Lights out takes no time. */
+[data-power="off"] body { transition: none; }
+
+header, main { max-width: 71rem; margin: 0 auto; padding: 0 1rem; }
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: .75rem;
+}
+
+.mark { font: 700 1.25rem/1 var(--din); }
+
+a { color: inherit; text-underline-offset: .18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+
+h1, h2 { font-family: var(--din); font-weight: 700; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.25rem, 1.35rem + 3.9vw, 3.9rem); line-height: 1; }
+h2 { font-size: 1.75rem; line-height: 1.1; }
+
+p { margin: 0; max-width: 36rem; }
+
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The stage. On a phone the disk comes between the words and the breaker. */
+
+.stage { display: grid; gap: 1.25rem; padding-block: .5rem 3rem; }
+.side { display: contents; }
+.intro { order: 1; display: grid; gap: .75rem; }
+.disk { order: 2; }
+.power { order: 3; }
+.book { order: 4; }
+
+.disk { display: grid; gap: .625rem; align-content: start; }
+
+.doing { font: 600 1.0625rem/1.35 var(--din); min-height: 1.35em; }
+
+.file { display: grid; grid-template-columns: auto 1fr; column-gap: .6rem; row-gap: .3rem; align-items: baseline; }
+.file h2 { font-size: 1.0625rem; }
+.file p { font-size: .9375rem; line-height: 1.3; color: var(--soft); }
+
+.blocks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+
+.blocks i, .key i, .book i { position: relative; display: block; border-radius: 3px; background: var(--slot); }
+.blocks i { aspect-ratio: 1; }
+.blocks i::before, .blocks i::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+
+i.kept::before, .key i.kept, .book i.kept { background: var(--ember); }
+i.risk::before, .key i.risk, .book i.risk { background: var(--flame); }
+
+/* A torn block ends where the power went out. */
+i.torn::before {
+  background: var(--ember);
+  clip-path: polygon(0 0, calc(var(--part) + 9%) 0, calc(var(--part) - 7%) 30%, calc(var(--part) + 7%) 62%, calc(var(--part) - 5%) 100%, 0 100%);
+}
+
+/* A write fills its blocks from left to right. */
+i.writing::after {
+  background: var(--flame);
+  transform-origin: left;
+  animation: fill var(--each) linear calc(var(--nth) * var(--each)) both;
+}
+@keyframes fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* While the disk makes sure of them, blocks are restless. */
+i.settling::before { animation: settle .16s ease-in-out infinite alternate; }
+@keyframes settle { to { opacity: .55; } }
+
+/* What a power cut takes goes out like a spark. */
+i.lost::before { background: var(--flame); animation: lost .7s ease-out both; }
+@keyframes lost { to { opacity: 0; transform: scale(.35); } }
+
+[data-power="off"] .blocks i.kept::before, [data-power="off"] .key i.kept, [data-power="off"] .book i.kept { box-shadow: 0 0 .9rem .05rem rgba(224, 84, 32, .6); }
+[data-power="off"] .blocks i.torn { filter: drop-shadow(0 0 .35rem rgba(224, 84, 32, .6)); }
+
+.legend { display: flex; flex-wrap: wrap; gap: .2rem 1.25rem; font-size: .9375rem; line-height: 1.35; color: var(--soft); }
+.key { display: inline-flex; align-items: center; gap: .45rem; }
+.key i, .book i { width: .85rem; height: .85rem; flex: none; }
+
+/* The breaker. */
+
+.breaker {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  padding: 0 .5rem 0 0;
+  border: 0;
+  background: none;
+  font: 700 clamp(1.75rem, 1.4rem + 1.5vw, 2.25rem)/1.05 var(--din);
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.breaker:disabled { opacity: .45; }
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 4.75rem;
+  height: 6.75rem;
+  border-radius: 8px;
+  background: var(--bakelite);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .2), inset 0 -3px 0 rgba(0, 0, 0, .5);
+}
+/* The state it is in can be read where the lever is not. */
+.switch::before, .switch::after {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font: 700 1.25rem/1 var(--din);
+  color: var(--ash);
+}
+.switch::before { content: "O"; top: 1.1rem; }
+.switch::after { content: "I"; bottom: 1.1rem; }
+
+.lever {
+  position: absolute;
+  z-index: 1;
+  left: .6rem;
+  right: .6rem;
+  top: .6rem;
+  height: 2.85rem;
+  border-radius: 5px;
+  background: repeating-linear-gradient(transparent 0 5px, rgba(43, 29, 23, .28) 5px 7px) 50% 50% / 62% 26px no-repeat var(--enamel);
+  box-shadow: 0 3px 0 #000;
+  transition: transform .07s ease-in;
+}
+[data-power="off"] .lever { transform: translateY(2.7rem); }
+[data-power="off"] .switch { background: #48382f; }
+@media (hover: hover) {
+  .breaker:hover:enabled .label { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: .16em; }
+}
+
+.report { display: grid; gap: .35rem; margin-top: 1rem; min-height: 4.75rem; align-content: start; scroll-margin: 1rem; }
+.report h2 { font-size: 1.5rem; }
+.report p { font-size: 1.0625rem; }
+
+/* The latest transfers. */
+
+.book ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.book li {
+  display: grid;
+  grid-template-columns: auto 1fr auto 8.6rem;
+  gap: .5rem;
+  align-items: center;
+  min-height: 2.2rem;
+  border-bottom: 1px solid var(--line);
+  font: 1.0625rem/1.2 var(--din);
+  font-variant-numeric: tabular-nums;
+}
+.book .amount { text-align: right; }
+.book .id { color: var(--soft); }
+.book .state { display: inline-flex; align-items: center; gap: .45rem; padding-left: .5rem; white-space: nowrap; }
+
+.stuck { margin-top: .75rem; }
+
+/* Buttons that act. */
+
+.act {
+  min-height: 2.9rem;
+  padding: .6rem 1.3rem;
+  border: 0;
+  border-radius: 5px;
+  background: var(--bakelite);
+  color: var(--enamel);
+  font: 600 1.125rem/1.1 var(--din);
+}
+.act:disabled { opacity: .45; }
+[data-power="off"] .act { background: #3a2c24; color: var(--ash); }
+
+.plain { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: .18em; }
+
+/* Below the stage. In the dark it steps back. */
+
+.torture, .console, .how { padding-block: 2.25rem; border-top: 1px solid var(--line); }
+[data-power="off"] :is(.torture, .console, .how) { color: var(--ash); }
+
+.torture { display: grid; gap: 1.25rem; }
+.torture > div { display: grid; gap: .6rem; justify-items: start; align-content: start; }
+.tally { min-height: 3em; font-variant-numeric: tabular-nums; }
+
+.console { display: grid; gap: .85rem; }
+.console > * { justify-self: stretch; }
+
+.examples { display: flex; flex-wrap: wrap; gap: .5rem; max-width: none; }
+.examples button {
+  min-height: 2.75rem;
+  padding: .4rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: none;
+  font: 600 1rem/1.1 var(--din);
+}
+@media (hover: hover) {
+  .examples button:hover { background: var(--field); }
+}
+
+form { display: grid; gap: .6rem; justify-items: start; }
+
+textarea {
+  width: 100%;
+  padding: .75rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--ink);
+  font: 1rem/1.5 var(--code);
+  resize: vertical;
+}
+textarea:focus-visible { outline-offset: 0; }
+
+#results { display: grid; gap: 1.1rem; }
+.result { display: grid; gap: .35rem; }
+.result pre { margin: 0; font: .9375rem/1.45 var(--code); white-space: pre-wrap; color: var(--soft); }
+.result .error { font-weight: 600; }
+.result .note { color: var(--soft); font-size: .9375rem; }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .3rem 1.5rem .3rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { font: 700 1rem/1.3 var(--din); }
+.number { text-align: right; }
+.null { color: var(--soft); font-style: italic; }
+
+.how { display: grid; gap: .85rem; padding-bottom: 4rem; }
+.how ul { margin: 0; padding-left: 1.1rem; }
+
+.noscript { padding: 0 1rem 2rem; }
+
+@media (min-width: 36rem) {
+  .blocks { grid-template-columns: repeat(20, 1fr); }
+}
+
+@media (min-width: 56rem) {
+  header, main { padding-inline: 2rem; }
+  h1 { font-size: min(3.5rem, 4.4vw); }
+  .stage { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4rem; padding-block: 1.75rem 4rem; }
+  .side { display: grid; gap: 2.25rem; align-content: start; }
+  .intro { gap: 1.1rem; }
+  .switch { width: 5.5rem; height: 7.75rem; }
+  .lever { height: 3.35rem; }
+  [data-power="off"] .lever { transform: translateY(3.2rem); }
+  .report { min-height: 9rem; }
+  .torture { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4rem; }
+  .torture, .console, .how { padding-block: 3.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  i.writing::after { clip-path: inset(0 45% 0 0); }
+  i.lost::before { opacity: 0; }
+}
+
+@media (forced-colors: active) {
+  .blocks i::before, .blocks i::after, .key i, .book i, .switch, .lever { forced-color-adjust: none; }
+}

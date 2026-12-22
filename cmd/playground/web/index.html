@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en" data-power="loading">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cut the power on emberdb</title>
+<meta name="description" content="emberdb is a SQL database written from scratch in Go. This page runs it in your browser. Cut the power in the middle of a write and see what is left.">
+<meta property="og:title" content="Cut the power on emberdb">
+<meta property="og:description" content="A SQL database written from scratch in Go, running in your browser. Cut the power in the middle of a write and see what is left.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://retgere5.github.io/emberdb/">
+<meta property="og:image" content="https://retgere5.github.io/emberdb/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The page after a power cut. The blocks of both files that are safe still glow, the last one is torn, and a breaker waits to be turned back on.">
+<meta name="twitter:card" content="summary_large_image">
+<meta id="theme" name="theme-color" content="#cbd0cc">
+<link rel="canonical" href="https://retgere5.github.io/emberdb/">
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <span class="mark">emberdb</span>
+  <a href="https://github.com/retgere5/emberdb">Source on GitHub</a>
+</header>
+
+<main>
+  <div class="stage">
+    <div class="side">
+      <section class="intro">
+        <h1>Cut the power on this database</h1>
+        <p>This page runs emberdb, a SQL database written from scratch in Go. It moves money between ten accounts, slowly enough to watch. Every transfer it has confirmed survives a power cut. Try it.</p>
+      </section>
+
+      <section class="power" aria-label="Power">
+        <button id="breaker" class="breaker" type="button" disabled>
+          <span class="switch" aria-hidden="true"><i class="lever"></i></span>
+          <span id="breaker-label" class="label">Cut the power</span>
+        </button>
+        <div id="report" class="report" role="status">
+          <p>Loading the database (1.2 MB)</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="side">
+      <section class="disk" aria-label="Disk">
+        <p id="doing" class="doing">&nbsp;</p>
+        <div class="file">
+          <h2>bank.db</h2><p>the database file</p>
+          <div id="file-0" class="blocks" data-slots="24" role="img" aria-label="Database file"></div>
+        </div>
+        <div class="file">
+          <h2>bank.db.wal</h2><p>the log, where changes go first</p>
+          <div id="file-1" class="blocks" data-slots="18" role="img" aria-label="Log"></div>
+        </div>
+        <p class="legend"><span class="key"><i class="kept"></i> safe on the disk</span> <span class="key"><i class="risk"></i> written, but a power cut can still take it</span></p>
+      </section>
+
+      <section class="book" aria-label="Latest transfers">
+        <ol id="book"></ol>
+        <p id="stuck" class="stuck" hidden><span id="stuck-text"></span> <button id="over" class="plain" type="button">Start over with a new database</button></p>
+      </section>
+    </div>
+  </div>
+
+  <section class="torture">
+    <div>
+      <h2>Once could be luck</h2>
+      <p>So do it a thousand times. This cuts the power at random moments on a second disk that runs at full speed, often while the database is still recovering from the cut before. After every cut it compares the database with what had been confirmed.</p>
+    </div>
+    <div>
+      <button id="torture" class="act" type="button" disabled>Cut it 1,000 times</button>
+      <p id="tally" class="tally" role="status"></p>
+    </div>
+  </section>
+
+  <section class="console">
+    <h2>Run your own SQL on it</h2>
+    <p>This is the same database, and the transfers go on while you use it. What you write survives a power cut too, once it is confirmed.</p>
+    <div class="examples" id="examples" role="group" aria-label="Examples">
+      <button type="button" data-sql="SELECT name, balance FROM accounts ORDER BY balance DESC;">Balances</button>
+      <button type="button" data-sql="SELECT payer, count(*) AS transfers, sum(amount) AS paid&#10;FROM transfers&#10;GROUP BY payer&#10;ORDER BY paid DESC;">Who pays the most</button>
+      <button type="button" data-sql="EXPLAIN SELECT * FROM transfers WHERE id = 42;&#10;EXPLAIN SELECT * FROM transfers WHERE payer = 'Ana';">How a query runs</button>
+      <button type="button" data-sql="CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, note TEXT NOT NULL);&#10;INSERT INTO notes (note) VALUES ('written before the power cut');&#10;SELECT * FROM notes;">A table of your own</button>
+    </div>
+    <form id="form">
+      <label for="sql" class="hidden">SQL</label>
+      <textarea id="sql" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off">SELECT name, balance FROM accounts ORDER BY balance DESC;</textarea>
+      <button id="run" class="act" type="submit" disabled>Run</button>
+    </form>
+    <div id="results" role="status"></div>
+  </section>
+
+  <section class="how">
+    <h2>What happens in there</h2>
+    <p>Every change is written to the log first. A transfer counts as confirmed when the disk reports that its record in the log is safe, and not a moment earlier. When the log is long enough, its pages are copied into the database file and it starts over.</p>
+    <p>After a power cut, emberdb reads the log before anything else. It copies everything that is complete into the database file once more, which repairs pages that were only half written. A record that ends too early belongs to a change nobody was told about, so it is left out.</p>
+    <p>The database is the real one, the same Go code you would use in a program, compiled to WebAssembly. The disk is simulated in memory and slowed down, so that you can follow it. When the power goes out, data it had not yet reported as safe is kept, lost or torn at random. emberdb's own tests run on the same simulation and cut the power at every single operation.</p>
+    <p>Nothing you type leaves this page, and closing it deletes the database.</p>
+    <ul>
+      <li><a href="https://github.com/retgere5/emberdb/blob/main/docs/02-durability.md">How the log and the recovery work</a>, with the code</li>
+      <li><a href="https://github.com/retgere5/emberdb#readme">What else emberdb can do</a>, and how to use it from Go</li>
+    </ul>
+  </section>
+</main>
+
+<noscript><p class="noscript">This page needs JavaScript, because the database runs in your browser.</p></noscript>
+<script src="wasm_exec.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
