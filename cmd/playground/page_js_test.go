@@ -11,9 +11,11 @@ import (
 // GOARCH=wasm and Node; CONTRIBUTING.md has the command.
 func TestPage(t *testing.T) {
 	go main()
-	for js.Global().Get("emberdb").IsUndefined() {
-		time.Sleep(time.Millisecond)
-	}
+	// The page calls the program only after it has gone idle once. Wait for
+	// that without a timer: before Go 1.23, a timer that ends at that very
+	// moment makes the program go idle in the middle of its next callback, and
+	// it crashes.
+	await(js.Global().Get("Promise").Call("resolve"))
 	emberdb := js.Global().Get("emberdb")
 	call := func(name string, args ...interface{}) js.Value {
 		return await(emberdb.Call(name, args...))
