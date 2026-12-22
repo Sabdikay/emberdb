@@ -341,3 +341,82 @@ func TestIndexMatchesScan(t *testing.T) {
 		t.Fatalf("only %d of 3600 queries used an index", searches)
 	}
 }
+
+// An index entry can be larger than its row, because zero bytes in text are
+// escaped. One that does not fit is refused before anything changes.
+func TestIndexEntryTooLarge(t *testing.T) {
+	d, _ := openSQL(t)
+	zeros := strings.Repeat("\x00", 800)
+	refused := func(q string, args ...interface{}) {
+		t.Helper()
+		if got := execErr(d, q, args...); !strings.HasPrefix(got, "index entry too large (1616 bytes, limit ") {
+			t.Fatalf("%s: %s", q, got)
+		}
+	}
+	mustExec(t, d, "CREATE TABLE big (id INTEGER PRIMARY KEY, s TEXT)")
+	mustExec(t, d, "INSERT INTO big VALUES (1, 'a'), (2, ?)", zeros)
+	refused("CREATE INDEX big_s ON big (s)")
+	if n := indexEntryCount(t, d); n != 0 {
+		t.Fatalf("the refused CREATE INDEX left %d entries", n)
+	}
+
+	long := strings.Repeat("x", 1200)
+	mustExec(t, d, "UPDATE big SET s = ? WHERE id = 2", long)
+	mustExec(t, d, "CREATE INDEX big_s ON big (s)")
+	refused("INSERT INTO big VALUES (3, 'b'), (4, ?)", zeros)
+	refused("UPDATE big SET s = ? WHERE id = 1", zeros)
+	if got := query(t, d, "SELECT id, length(s) FROM big"); got != "1|1, 2|1200" {
+		t.Fatalf("after the refused statements: %s", got)
+	}
+	if got := query(t, d, "SELECT id FROM big WHERE s = ?", long); got != "2" {
+		t.Fatalf("lookup of a long value: %s", got)
+	}
+	checkIndexes(t, d, "big")
+}
+
+// A row key ends every entry, whatever kind it is: the bytes of a TEXT
+// primary key, zero bytes included, or a hidden rowid.
+func TestIndexWithOtherRowKeys(t *testing.T) {
+	d, _ := openSQL(t)
+	keys := []string{"", "\x00", "\x00\x01", "a", "a\x00", "a\x00\xff", "ab", "b", "\xff"}
+	for _, def := range []string{"k TEXT PRIMARY KEY, n INTEGER", "k TEXT, n INTEGER"} {
+		mustExec(t, d, "CREATE TABLE r ("+def+")")
+		mustExec(t, d, "CREATE INDEX r_n ON r (n)")
+		mustExec(t, d, "CREATE INDEX r_k ON r (k)")
+		rng := rand.New(rand.NewSource(4))
+		for i := 0; i < 250; i++ {
+			k, n := keys[rng.Intn(len(keys))], rng.Intn(6)
+			var err error
+			switch rng.Intn(4) {
+			case 0, 1:
+				_, err = d.Exec("INSERT INTO r VALUES (?, ?)", k, n)
+			case 2:
+				_, err = d.Exec("UPDATE r SET n = ? WHERE k = ?", rng.Intn(6), k)
+			case 3:
+				_, err = d.Exec("DELETE FROM r WHERE n = ?", n)
+			}
+			if err != nil && !strings.HasPrefix(err.Error(), "duplicate primary key") {
+				t.Fatal(err)
+			}
+			checkIndexes(t, d, "r")
+			for _, c := range []struct {
+				planned, scanned string
+				arg              interface{}
+			}{
+				{"n = ?", "n + 0 = ?", n},
+				{"k = ?", "k || '' = ?", k},
+				{"k > ?", "k || '' > ?", k},
+			} {
+				q := "SELECT k, n FROM r WHERE %s ORDER BY k, n"
+				got, want := query(t, d, fmt.Sprintf(q, c.planned), c.arg), query(t, d, fmt.Sprintf(q, c.scanned), c.arg)
+				if got != want {
+					t.Fatalf("%s: WHERE %s with %q\n planned %q\n scanned %q", def, c.planned, c.arg, got, want)
+				}
+			}
+		}
+		mustExec(t, d, "DROP TABLE r")
+	}
+	if n := indexEntryCount(t, d); n != 0 {
+		t.Fatalf("%d index entries left", n)
+	}
+}
