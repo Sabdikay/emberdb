@@ -8,10 +8,12 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/retgere5/emberdb/internal/crashfs"
 	"github.com/retgere5/emberdb/pkg/btree"
+	"github.com/retgere5/emberdb/pkg/pager"
 	"github.com/retgere5/emberdb/pkg/vfs"
 )
 
@@ -449,7 +451,7 @@ func TestRandomTransactionsMatchOracle(t *testing.T) {
 		for k, v := range oracle {
 			staged[k] = v
 		}
-		for i := 0; i < 1+rng.Intn(6); i++ {
+		for i, ops := 0, 1+rng.Intn(6); i < ops; i++ {
 			k := fmt.Sprintf("%c%c", 'a'+rng.Intn(10), '0'+rng.Intn(10))
 			if rng.Intn(3) == 0 {
 				if _, err := tx.Delete([]byte(k)); err != nil {
@@ -528,5 +530,36 @@ func TestMaxEntrySize(t *testing.T) {
 	}
 	if err := d.Put([]byte("k"), make([]byte, max)); !errors.Is(err, btree.ErrEntryTooLarge) {
 		t.Fatalf("an entry over the limit gave %v", err)
+	}
+}
+
+// The lengths on a page have two bytes. On a page that is too large for them
+// a value would come back cut short, without an error, so Open refuses one.
+func TestPageSizeLimits(t *testing.T) {
+	for _, c := range []struct {
+		size int
+		ok   bool
+	}{
+		{63, false}, {64, true}, {pager.MaxPageSize, true}, {pager.MaxPageSize + 1, false}, {1 << 20, false},
+	} {
+		d, err := Open(memPath, &Options{PageSize: c.size, fs: crashfs.New()})
+		if (err == nil) != c.ok {
+			t.Fatalf("page size %d: Open = %v", c.size, err)
+		}
+		if err != nil {
+			continue
+		}
+		key := []byte("k")
+		for _, v := range []string{strings.Repeat("x", d.MaxEntrySize()-len(key)), ""} {
+			if err := d.Put(key, []byte(v)); err != nil {
+				t.Fatalf("page size %d: Put of the largest value: %v", c.size, err)
+			}
+			if got, _, err := d.Get(key); err != nil || string(got) != v {
+				t.Fatalf("page size %d: %d bytes came back of %d, %v", c.size, len(got), len(v), err)
+			}
+		}
+		if err := d.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

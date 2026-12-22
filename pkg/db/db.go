@@ -57,8 +57,9 @@ var (
 
 // Options configures Open. The zero value gives the defaults.
 type Options struct {
-	// PageSize is the page size of a new database (0 means DefaultPageSize).
-	// An existing database keeps its own; a different non-zero value is an error.
+	// PageSize is the page size of a new database, from pager.MinPageSize to
+	// pager.MaxPageSize bytes (0 means DefaultPageSize). An existing database
+	// keeps its own; a different non-zero value is an error.
 	PageSize int
 	// NoSync skips every fsync. It is faster, but a power loss can then lose
 	// or corrupt committed data. Meant for tests and benchmarks.
@@ -120,8 +121,8 @@ func Open(path string, opts *Options) (*DB, error) {
 	if o.fs == nil {
 		o.fs = vfs.OS
 	}
-	if o.PageSize != 0 && o.PageSize < 64 {
-		return nil, fmt.Errorf("emberdb: page size %d too small", o.PageSize)
+	if o.PageSize != 0 && (o.PageSize < pager.MinPageSize || o.PageSize > pager.MaxPageSize) {
+		return nil, fmt.Errorf("emberdb: page size %d is not between %d and %d", o.PageSize, pager.MinPageSize, pager.MaxPageSize)
 	}
 	if o.CheckpointSize <= 0 {
 		o.CheckpointSize = DefaultCheckpointSize

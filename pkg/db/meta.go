@@ -56,7 +56,7 @@ func decodeMeta(b []byte) (meta, error) {
 		freeHead: pager.PageID(binary.LittleEndian.Uint32(b[12:])),
 		version:  binary.LittleEndian.Uint32(b[16:]),
 	}
-	if m.pageSize < 64 {
+	if m.pageSize < pager.MinPageSize || m.pageSize > pager.MaxPageSize {
 		return meta{}, fmt.Errorf("emberdb: invalid page size %d in meta page", m.pageSize)
 	}
 	if m.version != 0 && m.version != formatVersion {

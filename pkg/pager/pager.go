@@ -12,6 +12,14 @@ import (
 // DefaultPageSize is the page size used unless overridden.
 const DefaultPageSize = 4096
 
+// The page sizes a file may have. The layers above store the lengths of what
+// is on a page in two bytes, and MaxPageSize is the largest power of two on
+// whose pages every length fits.
+const (
+	MinPageSize = 64
+	MaxPageSize = 128 << 10
+)
+
 // PageID identifies a page by its zero-based index in the file.
 type PageID uint32
 
@@ -30,8 +38,8 @@ type Pager struct {
 // of pageSize. On success the pager owns f and Close closes it; on error f is
 // left open for the caller.
 func Open(f vfs.File, pageSize int) (*Pager, error) {
-	if pageSize < 64 {
-		return nil, fmt.Errorf("page size %d too small", pageSize)
+	if pageSize < MinPageSize || pageSize > MaxPageSize {
+		return nil, fmt.Errorf("page size %d is not between %d and %d", pageSize, MinPageSize, MaxPageSize)
 	}
 	size, err := f.Size()
 	if err != nil {

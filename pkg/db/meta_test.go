@@ -43,6 +43,7 @@ func TestDecodeMetaRejects(t *testing.T) {
 	}{
 		{"bad magic", func(b []byte) { b[0] ^= 0xFF }},
 		{"page size 32", func(b []byte) { binary.LittleEndian.PutUint32(b[4:], 32) }},
+		{"page size 1 MB", func(b []byte) { binary.LittleEndian.PutUint32(b[4:], 1<<20) }},
 		{"version 3", func(b []byte) { binary.LittleEndian.PutUint32(b[16:], 3) }},
 	}
 	for _, c := range cases {
