@@ -41,6 +41,28 @@ func TestOpenCreatesEmptyDatabase(t *testing.T) {
 	}
 }
 
+func TestFailedOpenLeavesNoLog(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(path, []byte("not a database\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path, nil); err == nil {
+		t.Fatal("Open accepted a text file")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "notes.txt" {
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Name()
+		}
+		t.Fatalf("directory after failed Open = %v, want only notes.txt", names)
+	}
+}
+
 func TestOpenSyncsDirectoryForNewFiles(t *testing.T) {
 	d, fs := memDB(t, 128)
 	defer d.Close()

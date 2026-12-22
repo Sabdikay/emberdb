@@ -142,6 +142,7 @@ func TestNothingWorksWithoutPower(t *testing.T) {
 	for what, err := range map[string]error{
 		"read": readErr, "write": writeErr, "size": sizeErr, "open": openErr,
 		"truncate": f.Truncate(0), "sync": f.Sync(), "lock": f.Lock(), "sync dir": d.SyncDir("."),
+		"remove": d.Remove("a"),
 	} {
 		if !errors.Is(err, crashfs.ErrCrashed) {
 			t.Errorf("%s without power gives error %v", what, err)

@@ -124,6 +124,12 @@ func (d *disk) SyncDir(dir string) error {
 	})
 }
 
+func (d *disk) Remove(name string) error {
+	return d.change(crashfs.Op{Kind: crashfs.OpRemove, Name: name}, nil, func() error {
+		return d.fs.Remove(name)
+	})
+}
+
 // file is an open file on a disk.
 type file struct {
 	d    *disk

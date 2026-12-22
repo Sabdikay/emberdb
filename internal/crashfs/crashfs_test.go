@@ -113,6 +113,26 @@ func TestCrashAfterStopsEverything(t *testing.T) {
 	}
 }
 
+func TestRemove(t *testing.T) {
+	fs := New()
+	fs.WriteFile("f", []byte("a"))
+	if err := fs.Remove("f"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fs.Restart(lose).ReadFile("f"); ok {
+		t.Fatal("a removed file is back after a crash")
+	}
+
+	fs.WriteFile("f", []byte("a"))
+	fs.CrashAfter(1)
+	if err := fs.Remove("f"); !errors.Is(err, ErrCrashed) {
+		t.Fatalf("Remove at the crash point = %v, want ErrCrashed", err)
+	}
+	if got := content(t, fs.Restart(lose), "f"); got != "a" {
+		t.Fatalf("after restart = %q, want a (the crashing removal must not happen)", got)
+	}
+}
+
 func TestCrashWhenTearsWrite(t *testing.T) {
 	data := bytes.Repeat([]byte("0123456789"), 10)
 	partial := false
