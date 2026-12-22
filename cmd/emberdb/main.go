@@ -13,6 +13,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -25,18 +26,24 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
+	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: emberdb FILE")
+		fmt.Fprintln(os.Stderr, "FILE is created if it does not exist. Type .help in the shell for its commands.")
+	}
+	flag.Parse()
+	if flag.NArg() != 1 {
+		flag.Usage()
 		os.Exit(2)
 	}
-	d, err := emberdb.Open(os.Args[1])
+	name := flag.Arg(0)
+	d, err := emberdb.Open(name)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	interactive := isTerminal(os.Stdin)
 	if interactive {
-		fmt.Printf("emberdb %s. Statements end with ';'. Type .help for commands.\n", os.Args[1])
+		fmt.Printf("emberdb %s. Statements end with ';'. Type .help for commands.\n", name)
 	}
 	c := d.Conn()
 	err = run(c, os.Stdin, os.Stdout, interactive)

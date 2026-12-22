@@ -1,12 +1,26 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/retgere5/emberdb"
 )
+
+// With this variable set, the test binary runs as the shell itself.
+const shellEnv = "EMBERDB_TEST_SHELL"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(shellEnv) != "" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
 
 func runScript(t *testing.T, script string) string {
 	t.Helper()
@@ -125,5 +139,46 @@ func TestShellInteractivePrompts(t *testing.T) {
 		"emberdb> "
 	if got := out.String(); got != want {
 		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestCommandLine(t *testing.T) {
+	for _, c := range []struct {
+		args  []string
+		code  int
+		usage bool
+		files string // what the shell leaves in its directory
+	}{
+		{[]string{"shop.db"}, 0, false, "shop.db shop.db.wal"},
+		{[]string{"-h"}, 0, true, ""},
+		{[]string{"--help"}, 0, true, ""},
+		{[]string{"-x"}, 2, true, ""},
+		{nil, 2, true, ""},
+		{[]string{"a.db", "b.db"}, 2, true, ""},
+		{[]string{"./-h"}, 0, false, "-h -h.wal"},
+	} {
+		dir := t.TempDir()
+		cmd := exec.Command(os.Args[0], c.args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), shellEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		code := 0
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var files []string
+		for _, e := range entries {
+			files = append(files, e.Name())
+		}
+		if got := strings.Join(files, " "); code != c.code || strings.Contains(string(out), "usage: emberdb FILE") != c.usage || got != c.files {
+			t.Errorf("emberdb %q: exit code %d, files %q, output:\n%s", c.args, code, got, out)
+		}
 	}
 }
