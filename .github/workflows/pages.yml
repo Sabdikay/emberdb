@@ -31,11 +31,13 @@ jobs:
       - name: Build the page
         run: go run ./cmd/playground -out site
       # CI tests with the oldest Go that has to work. The page gets the newest.
+      # A program in the browser has room for 8 KB of environment variables, and
+      # this machine has more than that, so the test gets only what it needs.
       - name: Test what it runs
-        run: go test ./cmd/playground ./internal/playground -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
-        env:
-          GOOS: js
-          GOARCH: wasm
+        run: |
+          env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm \
+            go test ./cmd/playground ./internal/playground \
+            -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

@@ -36,8 +36,8 @@ jobs:
       - name: Test what it runs in the browser
         if: runner.os == 'Linux'
         run: |
-          go vet ./cmd/playground ./internal/playground
-          go test ./cmd/playground ./internal/playground -exec "$(go env GOROOT)/misc/wasm/go_js_wasm_exec"
-        env:
-          GOOS: js
-          GOARCH: wasm
+          GOOS=js GOARCH=wasm go vet ./cmd/playground ./internal/playground
+          # There is room for 8 KB of environment variables, so not for all of them.
+          env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm \
+            go test ./cmd/playground ./internal/playground \
+            -exec "$(go env GOROOT)/misc/wasm/go_js_wasm_exec"
