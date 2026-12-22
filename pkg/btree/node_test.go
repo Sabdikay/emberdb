@@ -3,6 +3,7 @@ package btree
 import (
 	"bytes"
 	"encoding/binary"
+	"reflect"
 	"testing"
 
 	"github.com/retgere5/emberdb/pkg/pager"
@@ -118,4 +119,40 @@ func TestAppendToKeyLeavesPageAlone(t *testing.T) {
 			t.Fatalf("appending to a key or value changed the page:\n%x\n%x", before, page)
 		}
 	}
+}
+
+// FuzzDeserialize feeds any bytes to the decoder as a page. It must not panic,
+// and a page it accepts must give the same node again after that node is
+// written to a page of the same size.
+func FuzzDeserialize(f *testing.F) {
+	for _, n := range []*node{
+		{isLeaf: true},
+		{isLeaf: true, keys: [][]byte{[]byte("a"), []byte("key")}, values: [][]byte{nil, []byte("value")}, nextLeaf: 7},
+		{children: []pager.PageID{3}},
+		{keys: [][]byte{[]byte("m"), []byte("tt")}, children: []pager.PageID{1, 2, 3}},
+	} {
+		page, err := n.serialize(64)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add([]byte(page))
+	}
+	f.Add([]byte{flagLeaf, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff}) // more entries, and longer ones, than fit
+	f.Fuzz(func(t *testing.T, page []byte) {
+		n, err := deserialize(page)
+		if err != nil {
+			return
+		}
+		again, err := n.serialize(len(page))
+		if err != nil {
+			t.Fatalf("a node read from a page of %d bytes does not fit one: %v", len(page), err)
+		}
+		got, err := deserialize(again)
+		if err != nil {
+			t.Fatalf("reading the node back: %v", err)
+		}
+		if !reflect.DeepEqual(got, n) {
+			t.Fatalf("the node came back as %+v, was %+v", got, n)
+		}
+	})
 }

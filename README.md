@@ -145,7 +145,8 @@ directly:
 - Writer goroutines move money between accounts while reader goroutines
   check that every snapshot adds up, under the race detector in CI.
 - The SQL parser is fuzzed, and everything it accepts must print back as SQL
-  that parses to the same tree.
+  that parses to the same tree. The code that reads B+tree pages and the log
+  is fuzzed too: whatever the bytes, damage may not end in a panic.
 - 500 random queries on the primary key are run twice, once with the planner's
   lookups and once forced to scan, and must return the same rows.
 
@@ -165,7 +166,9 @@ directly:
 - No concurrent writers: write transactions take turns
 - The file never shrinks: freed pages are reused, not returned
 - A row can take up to a third of a page (about 1.3 KB by default)
-- No query optimizer beyond the primary key, and only two types
+- No cost-based optimizer: a few fixed rules choose between the keys and
+  indexes a query could use
+- Only two types, `INTEGER` and `TEXT`
 
 ## Contributing
 
