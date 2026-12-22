@@ -9,7 +9,10 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # GitHub does not always have a macOS machine to give, and drops the job
+        # after 15 minutes. A pull request waits for one. Main gets its commits
+        # from pull requests and does not wait again.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
