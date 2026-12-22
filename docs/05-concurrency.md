@@ -362,3 +362,7 @@ transaction keeps the log from starting over. And the version index lives in
 the memory of one process, so a second process opening the same file would
 not see it. That is why `Open` locks the database file: a second `Open`, from
 another process or the same one, fails with `ErrLocked`.
+
+[Part 6](06-security.md) is about input from people who mean harm: SQL
+injection as the parser sees it, two requests for the same money, and database
+files that someone has tampered with.

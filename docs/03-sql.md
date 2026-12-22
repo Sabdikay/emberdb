@@ -300,9 +300,9 @@ SELECT * FROM users WHERE id >= ? AND name = ?   -- ?1 and ?2
 ```
 
 They are here from the start because the alternative, building statements by
-pasting user input into SQL text, is how SQL injection happens. Part 6 looks
-at injection from the parser's side: what an injected string does to the
-tokens and the tree, and why a placeholder cannot do the same.
+pasting user input into SQL text, is how SQL injection happens.
+[Part 6](06-security.md) looks at injection from the parser's side: what an
+injected string does to the tree, and why a placeholder cannot do the same.
 
 ## What comes next
 

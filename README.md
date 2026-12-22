@@ -69,6 +69,9 @@ Each layer comes with an article that walks through its code:
 5. [Readers that never wait](docs/05-concurrency.md): snapshots served from the
    write-ahead log, checkpoints that wait for the oldest reader, one writer at
    a time, and the conflicts that keep transactions serializable.
+6. [Input you did not write](docs/06-security.md): SQL injection as the parser
+   sees it, why a parameter cannot do the same, requests that race each other,
+   and database files that someone has tampered with.
 
 ## What works today
 
@@ -129,6 +132,20 @@ checks that every acknowledged transfer is there and the money still adds up:
 
 ![A writer process is killed three times; each time recovery keeps every acknowledged transfer and the money still adds up.](docs/crashdemo.svg)
 
+## Untrusted input
+
+- Values belong in `?` parameters. They never pass through the parser, so
+  nothing in them can change the statement. To see the difference for any
+  string:
+
+      go run ./cmd/injectdemo "ada' OR 'x' = 'x"
+
+- A transaction that checks something and then acts on it is safe against
+  another one doing the same: the second fails with `ErrConflict`.
+- A damaged or doctored database file gives errors, not a crash. That is not
+  the same as noticing every change: pages in the database file have no
+  checksums, nothing is encrypted, and there are no users or permissions.
+
 ## How it is tested
 
 Besides the unit tests of each layer, a few tests go after the big claims
@@ -159,7 +176,7 @@ directly:
 - [x] Phase 3: SQL frontend (lexer, parser, syntax tree)
 - [x] Phase 4: running SQL (catalog, planner, executor, shell)
 - [x] Phase 5: snapshot reads and concurrent readers (MVCC)
-- [ ] Phase 6: SQL injection seen from the parser, parameterized queries, isolation
+- [x] Phase 6: injection seen from the parser, races, and damaged files
 
 ## Deliberately out of scope (for now)
 
@@ -192,6 +209,7 @@ to run the tests and what a change needs.
     internal/crashfs   in-memory file system that simulates crashes, for tests
     internal/bank      bank transfer workload for the kill test and the demo
     cmd/crashdemo      kill-and-recover demo
+    cmd/injectdemo     SQL injection, as the parser reads it
     docs               one article per phase
 
 ## Running the tests
