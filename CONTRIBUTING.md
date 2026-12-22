@@ -25,6 +25,13 @@ handy while you work.
 - `gofmt` and `go vet ./...` clean, and `go test ./...` green.
 - If it touches the pager, the B+tree, the log or recovery, the crash tests in
   `pkg/db` must stay green. They are the project's main safety net.
+- If it reads bytes from a file, or parses SQL, let the fuzz test for that code
+  run for a minute: `FuzzParse` in `pkg/sql`, `FuzzDeserialize` in `pkg/btree`,
+  `FuzzCommitted` in `pkg/wal`, `FuzzDamagedFile` in `pkg/db`, and
+  `FuzzDamagedEntries` for schemas and rows. For example:
+
+      go test ./pkg/db -run '^$' -fuzz FuzzDamagedFile -fuzztime 1m
+
 - No dependencies outside the standard library.
 - Plain ASCII in code, comments and docs.
 - One change per pull request, with a commit message that says what changed
