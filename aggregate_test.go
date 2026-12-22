@@ -133,6 +133,24 @@ func TestInstr(t *testing.T) {
 	})
 }
 
+func TestReplace(t *testing.T) {
+	d, _ := openSQL(t)
+	checkQueries(t, d, []struct{ q, want string }{
+		{"SELECT replace('banana', 'an', 'X'), replace('banana', 'AN', 'X')", "bXXa|banana"},
+		{"SELECT replace('aaa', 'aa', 'b'), replace('ab', 'a', 'aa')", "ba|aab"},
+		{"SELECT replace('abc', '', 'x'), replace('aba', 'a', ''), replace('', 'a', 'x')", "abc|b|"},
+		{"SELECT replace('caf\u00e9 \u00e9', '\u00e9', '\U0001f34e')", "caf\U0001f34e \U0001f34e"},
+		{"SELECT replace(NULL, 'a', 'b'), replace('a', NULL, 'b'), replace(1, 'a', NULL)", "NULL|NULL|NULL"},
+	})
+	checkErrors(t, d, []struct{ q, want string }{
+		{"SELECT replace(1, 'a', 'b')", "cannot apply replace to INTEGER"},
+		{"SELECT replace('a', 1, 'b')", "cannot apply replace to INTEGER"},
+		{"SELECT replace('a', '', 1)", "cannot apply replace to INTEGER"},
+		{"SELECT replace('a', 'a')", "replace takes three arguments"},
+		{"SELECT replace('a', 'a', 'b', 'c')", "replace takes three arguments"},
+	})
+}
+
 func TestScalarFunctions(t *testing.T) {
 	d, _ := openSQL(t)
 	checkQueries(t, d, []struct{ q, want string }{
