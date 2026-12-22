@@ -34,6 +34,9 @@ func recoverFiles(dbf vfs.File, log *wal.Log, o Options) (int, meta, error) {
 		if err := checkOwnership(dbf, size, log, txs); err != nil {
 			return 0, meta{}, err
 		}
+		if err := checkPageNumbers(size/int64(pageSize), txs); err != nil {
+			return 0, meta{}, err
+		}
 		for _, tx := range txs {
 			for _, fr := range tx {
 				if _, err := dbf.WriteAt(fr.Data, int64(fr.PageID)*int64(pageSize)); err != nil {
@@ -60,6 +63,24 @@ func recoverFiles(dbf vfs.File, log *wal.Log, o Options) (int, meta, error) {
 		return 0, meta{}, err
 	}
 	return pageSize, m, nil
+}
+
+// checkPageNumbers refuses a log that writes past the end of a database of
+// count pages other than by adding one page after another, which is how
+// transactions add them. Recovery puts a page where its number says, so a made
+// up number could make the file terabytes long.
+func checkPageNumbers(count int64, txs [][]wal.Frame) error {
+	for _, tx := range txs {
+		for _, fr := range tx {
+			switch id := int64(fr.PageID); {
+			case id > count:
+				return fmt.Errorf("%w: it writes page %d of a database of %d pages", ErrWALMismatch, id, count)
+			case id == count:
+				count++
+			}
+		}
+	}
+	return nil
 }
 
 // checkOwnership refuses a log that cannot belong to this database file. A

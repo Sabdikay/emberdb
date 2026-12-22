@@ -193,6 +193,11 @@ is empty but the log is not fresh, the log only holds the latest changes of
 some database, and replaying it would build a database out of fragments. Open
 refuses with `ErrWALMismatch` instead.
 
+It refuses in the same way when a frame names a page further on than the next
+one the file could get. A transaction adds pages one after another, so such a
+log is not from this database, and recovery puts a page where its number says:
+one frame with a number in the billions would make the file terabytes long.
+
 ## Files that vanish
 
 One more thing is easy to forget. On Linux, creating a file and syncing it does

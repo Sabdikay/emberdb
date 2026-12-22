@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/retgere5/emberdb/internal/crashfs"
+	"github.com/retgere5/emberdb/pkg/pager"
 	"github.com/retgere5/emberdb/pkg/wal"
 )
 
@@ -298,4 +299,63 @@ func TestReopenCyclesKeepWALSmall(t *testing.T) {
 		}
 	}
 	reopen(t, fs, want).Close()
+}
+
+// Recovery writes every page to the place its number gives. A log with a page
+// number far past the end of the file would make it terabytes long, so a log
+// may only add pages one after another, which is how transactions add them.
+func TestLogPastTheEndRefused(t *testing.T) {
+	d, fs := memDB(t, 128)
+	mustPut(t, d, "a", "1")
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file, _ := fs.ReadFile(memPath)
+	file = append([]byte(nil), file...)
+	pages := pager.PageID(len(file) / 128)
+
+	for _, c := range []struct {
+		name string
+		ids  []pager.PageID
+		ok   bool
+	}{
+		{"adds two pages", []pager.PageID{pages, pages + 1}, true},
+		{"leaves out a page", []pager.PageID{pages, pages + 2}, false},
+		{"starts past the end", []pager.PageID{pages + 1}, false},
+	} {
+		fs := crashfs.New()
+		fs.WriteFile(memPath, file)
+		f, _, err := fs.OpenFile(memPath + ".wal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := wal.Open(f, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := log.Reset(128, false); err != nil {
+			t.Fatal(err)
+		}
+		var frames []wal.Frame
+		for _, id := range c.ids {
+			frames = append(frames, wal.Frame{PageID: id, Data: encodeFree(128, 0)})
+		}
+		if _, err := log.Append(frames); err != nil {
+			t.Fatal(err)
+		}
+		d, err := Open(memPath, &Options{fs: fs})
+		if c.ok {
+			if err != nil {
+				t.Fatalf("%s: Open = %v", c.name, err)
+			}
+			d.Close()
+			continue
+		}
+		if !errors.Is(err, ErrWALMismatch) {
+			t.Fatalf("%s: Open = %v, want ErrWALMismatch", c.name, err)
+		}
+		if after, _ := fs.ReadFile(memPath); !bytes.Equal(after, file) {
+			t.Fatalf("%s: the refused log changed the database file", c.name)
+		}
+	}
 }
