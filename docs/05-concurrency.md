@@ -68,18 +68,23 @@ is a short walk back from the end of a page's list. Every page read in the
 database goes through one function:
 
 ```go
-func (d *DB) readPage(id pager.PageID, seq uint64) (pager.Page, error) {
+func (d *DB) readPage(id pager.PageID, seq uint64, cached bool) (pager.Page, error) {
 	d.idx.RLock()
 	defer d.idx.RUnlock()
-	if err := d.usable(); err != nil {
-		return nil, err
+	...
+	v := d.versions.lookup(id, seq)
+	...
+	if v.seq == inFile {
+		p, err = d.pager.ReadPage(id)
+	} else {
+		p, err = d.log.ReadPage(v.off)
 	}
-	if off, ok := d.versions.lookup(id, seq); ok {
-		return d.log.ReadPage(off)
-	}
-	return d.pager.ReadPage(id)
+	...
 }
 ```
+
+The lines left out check that the database is still open and look after the
+page cache, which comes further down.
 
 A read transaction's B+tree runs on a page store that calls it with the
 transaction's snapshot. A write transaction looks at its own dirty pages first
@@ -225,6 +230,51 @@ in flight, by taking `idx` once. After that, any read finds the database
 closed, so the final checkpoint can copy everything without caring about
 snapshots.
 
+The page cache has a small lock of its own. It is held only while the cache
+looks through its lists, so it has no place in this order.
+
+## Pages in memory
+
+At first every page a reader touched was a system call, and after it every
+key and value on the page was copied into a slice of its own. A lookup in a
+table of 100,000 keys reads three pages and needs one value, and it made 437
+allocations. Both costs go away with the same observation: an image of a page
+never changes. A commit writes new images and leaves the old ones alone, and
+the tree writes a changed node out as a new page.
+
+So the keys and values of a node can simply point into the page. Only what
+leaves the package is copied. A caller may do what it likes with a value that
+`Get` returned, and it must not be able to reach into a page that other
+readers, or the next commit, are going to use.
+
+And pages can stay in memory, in a cache that drops the one unused the
+longest when it is full. The danger with any cache is an old copy that
+outlives its time, and here several versions of a page are around at once by
+design. What keeps them apart is a name the version index already has: the
+number of the commit that wrote the image. A reader on an old snapshot asks
+for the old number, and if the cache holds a newer image, that is a miss, and
+the reader goes to the log like before.
+
+Images in the database file all go by the number zero, which leaves one moment
+to get right. When a checkpoint has copied an image into the file, readers
+start asking for it as the one in the file, and whatever the cache knew under
+that name is out of date. The checkpoint fixes both in the cache while it
+holds `idx` alone, together with dropping the versions from the index:
+
+```go
+d.versions.dropUpTo(target)
+for _, img := range images {
+	d.cache.copied(img.id, img.seq)
+}
+```
+
+The offset of a frame would have made a tempting name for an image as well.
+But the log starts over at every full checkpoint and uses its offsets again,
+and commit numbers are never used twice.
+
+Only `Check` goes past the cache. It is there to find damage in the files, and
+a good copy in memory would hide it.
+
 ## Sessions in SQL
 
 Up to part 4, `BEGIN` was a statement on the `DB` handle. With goroutines
@@ -275,20 +325,37 @@ points under five power-loss models, and every one recovers to exactly the
 last acknowledged commit. Recovery itself did not change, because the log
 still holds every committed page.
 
+The cache has a test that runs random transactions and checkpoints while
+readers come and go, and keeps reading pages of every open snapshot twice,
+through the cache and past it. To see what the tests were worth I took out
+the line that tells the cache about a checkpoint. The random test did not
+notice: it takes an old reader, a full cache and a checkpoint in the right
+order for the stale page to show. So there is now a second test that sets up
+exactly that, and without the line it reads a value that had been overwritten.
+
 `Close` gets a test of its own: three goroutines commit as fast as they can
 while the main one closes the database. Every commit that returned nil must
 be there after reopening, and the others must have failed with `ErrClosed`.
 
 ## What it costs
 
-On my machine the numbers barely moved. A commit that syncs still takes about
-half a millisecond, because the fsync of the log is most of the cost. A commit
-no longer writes the database file, but a checkpoint does that work later, so
-nothing is saved overall. Reads pay a little for the bookkeeping, a snapshot
-registered per transaction and a lock and an index lookup per page: single
-lookups and full scans of a 100,000-key table came out the same to about ten
-percent slower. Every page read is still a system call, since there is no page
-cache yet, and a cache would buy back far more than the locks cost.
+On my machine, snapshots alone barely moved the numbers. A commit that syncs
+still takes about half a millisecond, because the fsync of the log is most of
+the cost. A commit no longer writes the database file, but a checkpoint does
+that work later, so nothing is saved overall. Reads pay a little for the
+bookkeeping, a snapshot registered per transaction and a lock and an index
+lookup per page: single lookups and full scans of a 100,000-key table came out
+the same to about ten percent slower. The cache, which came a little later,
+bought back far more than that.
+
+| 100,000 keys, one goroutine | before | pages not copied | and cached |
+|-----------------------------|--------|------------------|------------|
+| one lookup                  | 65 us  | 29 us            | 6 us       |
+| a scan of all of them       | 21 ms  | 12 ms            | 4.5 ms     |
+
+What is left of a lookup is mostly taking the three nodes apart. The cache
+helps a commit too, since a write reads its way down the tree first, but only
+where there is no fsync to wait for.
 
 The limits are the ones the design implies. Writers take turns. A long read
 transaction keeps the log from starting over. And the version index lives in
