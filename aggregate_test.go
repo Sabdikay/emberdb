@@ -149,6 +149,9 @@ func TestScalarFunctions(t *testing.T) {
 		{"SELECT length(1)", "cannot apply length to INTEGER"},
 		{"SELECT abs(-9223372036854775807 - 1)", "integer overflow"},
 		{"SELECT coalesce()", "line 1, column 17: expected an expression, found )"},
+		// A NULL does not hide an error in another argument.
+		{"SELECT instr(NULL, 1 / 0)", "division by zero"},
+		{"SELECT instr(NULL, nosuch)", "no such column: nosuch"},
 	})
 	setupItems(t, d)
 	mustExec(t, d, "UPDATE items SET kind = upper(kind) WHERE length(kind) = 4")

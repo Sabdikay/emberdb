@@ -95,7 +95,8 @@ func checkExpr(e sql.Expr, place string, inAggregate bool) error {
 
 // evalScalar calls a function that is not an aggregate. COALESCE stops at
 // its first argument that is not NULL, so the arguments after it are not
-// evaluated, as with AND and OR.
+// evaluated, as with AND and OR. Every other function evaluates all of its
+// arguments, and is NULL if one of them is.
 func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 	if c.Name == "coalesce" {
 		for _, a := range c.Args {
@@ -106,23 +107,29 @@ func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 		}
 		return nil, nil
 	}
-	x, err := eval(c.Args[0], en)
-	if err != nil || x == nil {
-		return nil, err
-	}
-	switch c.Name {
-	case "instr":
-		y, err := eval(c.Args[1], en)
-		if err != nil || y == nil {
+	args := make([]interface{}, len(c.Args))
+	null := false
+	for i, a := range c.Args {
+		v, err := eval(a, en)
+		if err != nil {
 			return nil, err
 		}
+		args[i] = v
+		null = null || v == nil
+	}
+	if null {
+		return nil, nil
+	}
+	x := args[0]
+	switch c.Name {
+	case "instr":
 		s, ok := x.(string)
 		if !ok {
 			return nil, fmt.Errorf("cannot apply instr to %s", typeName(x))
 		}
-		part, ok := y.(string)
+		part, ok := args[1].(string)
 		if !ok {
-			return nil, fmt.Errorf("cannot apply instr to %s", typeName(y))
+			return nil, fmt.Errorf("cannot apply instr to %s", typeName(args[1]))
 		}
 		i := strings.Index(s, part)
 		if i < 0 {
