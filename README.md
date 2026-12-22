@@ -146,7 +146,9 @@ directly:
   check that every snapshot adds up, under the race detector in CI.
 - The SQL parser is fuzzed, and everything it accepts must print back as SQL
   that parses to the same tree. The code that reads B+tree pages and the log
-  is fuzzed too: whatever the bytes, damage may not end in a panic.
+  is fuzzed too, and so are whole databases with damaged pages, schemas and
+  rows: whatever the bytes, the answer is an error, never a panic or a loop
+  without end.
 - 500 random queries on the primary key are run twice, once with the planner's
   lookups and once forced to scan, and must return the same rows.
 
