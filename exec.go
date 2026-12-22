@@ -426,7 +426,7 @@ func (x *executor) rows(t *table, where sql.Expr, fn func(key []byte, row []inte
 			keys = append(keys, v)
 		}
 		// Look each key up once, in key order, so that the rows come out in
-		// primary key order as from every other access path.
+		// primary key order, as from a scan or a range.
 		for _, v := range sortDistinct(keys) {
 			key, row, err := x.lookup(t, v)
 			if err != nil {

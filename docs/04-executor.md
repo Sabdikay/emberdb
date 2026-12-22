@@ -162,9 +162,9 @@ queries really did use the key, because a planner that silently falls back to
 scanning would pass the comparison every time. When I broke the upper bound on
 purpose, so that `id <= n` stopped one row early, the test caught it at once.
 
-Sorting gets a small win from the same fact. Every access path delivers rows in
-key order, so `ORDER BY id` needs no sort at all, and with a LIMIT the scan
-can stop as soon as it has enough rows.
+Sorting gets a small win from the same fact. A scan and every path through the
+primary key deliver rows in key order, so `ORDER BY id` needs no sort at all,
+and with a LIMIT the scan can stop as soon as it has enough rows.
 
 ## Secondary indexes
 

@@ -9,7 +9,8 @@ import (
 // The planner decides how a statement reaches the rows of its table. Rows
 // are stored in primary key order, so a WHERE clause that pins the key to
 // one value needs a single lookup, and one that bounds the key needs only
-// the rows between the bounds. Anything else scans the whole table.
+// the rows between the bounds. An index does the same for its column, with a
+// lookup for every row it finds. Anything else scans the whole table.
 //
 // The planner only narrows down which rows to look at. The executor still
 // checks the whole WHERE clause on every row it gets, so a plan never
@@ -217,9 +218,10 @@ func (a access) describe(t *table) string {
 	return "SCAN " + t.name
 }
 
-// needsSort reports whether a SELECT has to sort its rows. Every access path
-// yields rows in primary key order, so ORDER BY the key, ascending, comes
-// for free, unless the name is the alias of some other result column.
+// needsSort reports whether a SELECT has to sort its rows. A scan and every
+// path through the primary key yield rows in key order, so ORDER BY the key,
+// ascending, comes for free, unless the name is the alias of some other
+// result column.
 func needsSort(s *sql.Select, t *table) bool {
 	if len(s.OrderBy) == 0 {
 		return false

@@ -64,8 +64,8 @@ Each layer comes with an article that walks through its code:
    precedence climbing, error messages that point at the problem, and a fuzzer
    that checks every parsed statement prints back to itself.
 4. [Running SQL](docs/04-executor.md): tables in a key-value store, keys that
-   sort like their values, SQL's three-valued logic, a planner that uses the
-   primary key, and statements that fail without leaving anything behind.
+   sort like their values, SQL's three-valued logic, a planner that uses keys
+   and indexes, and statements that fail without leaving anything behind.
 5. [Readers that never wait](docs/05-concurrency.md): snapshots served from the
    write-ahead log, checkpoints that wait for the oldest reader, one writer at
    a time, and the conflicts that keep transactions serializable.

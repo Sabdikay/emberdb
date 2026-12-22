@@ -248,12 +248,13 @@ leaves the package is copied. A caller may do what it likes with a value that
 readers, or the next commit, are going to use.
 
 And pages can stay in memory, in a cache that drops the one unused the
-longest when it is full. The danger with any cache is an old copy that
-outlives its time, and here several versions of a page are around at once by
-design. What keeps them apart is a name the version index already has: the
-number of the commit that wrote the image. A reader on an old snapshot asks
-for the old number, and if the cache holds a newer image, that is a miss, and
-the reader goes to the log like before.
+longest when it is full. A commit puts the pages it wrote there too, in the
+same loop that adds them to the version index. The danger with any cache is an
+old copy that outlives its time, and here several versions of a page are
+around at once by design. What keeps them apart is a name the version index
+already has: the number of the commit that wrote the image. A reader on an old
+snapshot asks for the old number, and if the cache holds a newer image, that
+is a miss, and the reader goes to the log like before.
 
 Images in the database file all go by the number zero, which leaves one moment
 to get right. When a checkpoint has copied an image into the file, readers
