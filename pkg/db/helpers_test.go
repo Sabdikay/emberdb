@@ -89,7 +89,7 @@ func leakCheck(d *DB) error {
 		if err := tx.tree.Pages(func(id pager.PageID) error { return claim(id, "tree") }); err != nil {
 			return err
 		}
-		if err := walkFree(snapStore{d, tx.snap.seq}, tx.snap.freeHead, count, func(id pager.PageID) error { return claim(id, "free list") }); err != nil {
+		if err := walkFree(snapStore{d: d, seq: tx.snap.seq}, tx.snap.freeHead, count, func(id pager.PageID) error { return claim(id, "free list") }); err != nil {
 			return err
 		}
 		if len(owner) != count {

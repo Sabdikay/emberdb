@@ -95,3 +95,27 @@ func TestSizeBytesGrowsWithEntries(t *testing.T) {
 		t.Fatal("sizeBytes should grow with entries")
 	}
 }
+
+// The keys and values of a node point into its page, and pages are shared, so
+// appending to one must not write over the bytes that follow it there.
+func TestAppendToKeyLeavesPageAlone(t *testing.T) {
+	leaf := &node{isLeaf: true, keys: [][]byte{[]byte("a"), []byte("b")}, values: [][]byte{[]byte("1"), []byte("2")}}
+	internal := &node{keys: [][]byte{[]byte("m"), []byte("t")}, children: []pager.PageID{1, 2, 3}}
+	for _, n := range []*node{leaf, internal} {
+		page, err := n.serialize(64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := append(pager.Page(nil), page...)
+		got, err := deserialize(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range append(append([][]byte(nil), got.keys...), got.values...) {
+			_ = append(b, "xxxx"...)
+		}
+		if !bytes.Equal(page, before) {
+			t.Fatalf("appending to a key or value changed the page:\n%x\n%x", before, page)
+		}
+	}
+}

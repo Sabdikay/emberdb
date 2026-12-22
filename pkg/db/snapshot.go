@@ -17,30 +17,51 @@ type snapshot struct {
 
 // readPage returns page id as commit seq left it: the newest image of the
 // page in the log that commit seq or an earlier one wrote, or else the page
-// in the database file.
-func (d *DB) readPage(id pager.PageID, seq uint64) (pager.Page, error) {
+// in the database file. With cached set, it comes from the cache if it is
+// there and stays there if it is not, and the caller must not change it.
+func (d *DB) readPage(id pager.PageID, seq uint64, cached bool) (pager.Page, error) {
 	d.idx.RLock()
 	defer d.idx.RUnlock()
 	if err := d.usable(); err != nil {
 		return nil, err
 	}
-	if off, ok := d.versions.lookup(id, seq); ok {
-		return d.log.ReadPage(off)
+	v := d.versions.lookup(id, seq)
+	if cached {
+		if p := d.cache.get(id, v.seq); p != nil {
+			return p, nil
+		}
 	}
-	return d.pager.ReadPage(id)
+	var p pager.Page
+	var err error
+	if v.seq == inFile {
+		p, err = d.pager.ReadPage(id)
+	} else {
+		p, err = d.log.ReadPage(v.off)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cached {
+		d.cache.put(id, v.seq, p)
+	}
+	return p, nil
 }
 
 var errReadOnly = errors.New("emberdb: read-only access to committed pages")
 
 // snapStore serves the pages of a snapshot to the tree of a read transaction.
+// With fromFiles set it goes past the cache, to see what the files hold.
 type snapStore struct {
-	d   *DB
-	seq uint64
+	d         *DB
+	seq       uint64
+	fromFiles bool
 }
 
 func (s snapStore) PageSize() int { return s.d.pageSize }
 
-func (s snapStore) ReadPage(id pager.PageID) (pager.Page, error) { return s.d.readPage(id, s.seq) }
+func (s snapStore) ReadPage(id pager.PageID) (pager.Page, error) {
+	return s.d.readPage(id, s.seq, !s.fromFiles)
+}
 
 func (s snapStore) WritePage(pager.PageID, pager.Page) error { return errReadOnly }
 
@@ -116,10 +137,14 @@ func (d *DB) checkpoint(all bool) error {
 		}
 	}
 	// Dropping the copied images and starting the log over wait for readers
-	// that are reading a frame right now.
+	// that are reading a frame right now. From here on readers look for the
+	// copied images in the file, so the cache has to know them by that name.
 	d.idx.Lock()
 	defer d.idx.Unlock()
 	d.versions.dropUpTo(target)
+	for _, img := range images {
+		d.cache.copied(img.id, img.seq)
+	}
 	if target == latest && d.log.Size() > wal.HeaderSize {
 		return d.log.Reset(d.pageSize, false)
 	}

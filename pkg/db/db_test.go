@@ -405,7 +405,8 @@ func TestWALSyncErrorFailsDatabase(t *testing.T) {
 }
 
 func TestReadErrorAbortsTx(t *testing.T) {
-	d, fs := memDB(t, 128)
+	fs := crashfs.New()
+	d := openTest(t, fs, memPath, Options{PageSize: 128, CacheSize: -1})
 	defer d.Close()
 	// Move the pages into the database file, where the failing read happens.
 	if err := d.Checkpoint(); err != nil {

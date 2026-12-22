@@ -65,7 +65,7 @@ func (tx *Tx) Get(key []byte) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	v, found, err := tx.tree.Search(key)
-	return v, found, tx.check(err)
+	return append([]byte(nil), v...), found, tx.check(err)
 }
 
 // Delete removes key and reports whether it existed.
@@ -81,20 +81,25 @@ func (tx *Tx) Delete(key []byte) (bool, error) {
 }
 
 // Scan calls fn for every key in order, as this transaction sees them, until
-// fn returns false. fn must not modify the transaction.
-func (tx *Tx) Scan(fn func(key, value []byte) bool) error {
-	if err := tx.usable(); err != nil {
-		return err
-	}
-	return tx.check(tx.tree.Scan(fn))
-}
+// fn returns false. fn may keep the slices it gets, but it must not modify
+// the transaction.
+func (tx *Tx) Scan(fn func(key, value []byte) bool) error { return tx.ScanFrom(nil, fn) }
 
 // ScanFrom is Scan starting at the first key that is at least start.
 func (tx *Tx) ScanFrom(start []byte, fn func(key, value []byte) bool) error {
 	if err := tx.usable(); err != nil {
 		return err
 	}
-	return tx.check(tx.tree.ScanFrom(start, fn))
+	return tx.check(tx.tree.ScanFrom(start, func(k, v []byte) bool { return fn(ownCopy(k, v)) }))
+}
+
+// ownCopy copies a key and its value for the caller to keep. The slices the
+// tree hands out point into pages that the cache shares with everyone else.
+func ownCopy(k, v []byte) (key, value []byte) {
+	b := make([]byte, len(k)+len(v))
+	n := copy(b, k)
+	copy(b[n:], v)
+	return b[:n:n], b[n:]
 }
 
 // Rollback discards the transaction. Nothing has reached the files yet, so
@@ -208,6 +213,7 @@ func (tx *Tx) commit() error {
 	d.idx.Lock()
 	for i, fr := range frames {
 		d.versions.add(seq, fr.PageID, first+int64(i*d.log.FrameSize()))
+		d.cache.put(fr.PageID, seq, fr.Data) // nobody changes the page from here on
 	}
 	d.idx.Unlock()
 	d.mu.Lock()
@@ -242,7 +248,7 @@ func (s *txPages) ReadPage(id pager.PageID) (pager.Page, error) {
 	if p, ok := s.dirty[id]; ok {
 		return p, nil
 	}
-	return s.db.readPage(id, s.seq)
+	return s.db.readPage(id, s.seq, true)
 }
 
 func (s *txPages) WritePage(id pager.PageID, data pager.Page) error {

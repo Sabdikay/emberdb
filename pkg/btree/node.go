@@ -64,8 +64,11 @@ func (n *node) serialize(pageSize int) (pager.Page, error) {
 	return buf, nil
 }
 
-// deserialize reconstructs a node from a page. Every length is checked against
-// the page, so a damaged or foreign page gives an error instead of a panic.
+// deserialize reconstructs a node from a page. The keys and values of the node
+// point into the page. That is safe because nobody changes a page once it has
+// been read: a node that changes is written out as a new page. Every length is
+// checked against the page, so a damaged or foreign page gives an error
+// instead of a panic.
 func deserialize(buf pager.Page) (*node, error) {
 	if len(buf) < headerSize {
 		return nil, fmt.Errorf("page of %d bytes is shorter than a node header", len(buf))
@@ -73,10 +76,15 @@ func deserialize(buf pager.Page) (*node, error) {
 	n := &node{}
 	count := int(binary.LittleEndian.Uint16(buf[1:]))
 	r := pageReader{buf: buf, off: headerSize}
+	// Room for one entry more, since an insert is what often comes next. An
+	// entry takes 4 bytes or more, so a damaged count cannot ask for much.
+	room := min(count, len(buf)/4) + 1
+	n.keys = make([][]byte, 0, room)
 	switch buf[0] {
 	case flagLeaf:
 		n.isLeaf = true
 		n.nextLeaf = pager.PageID(binary.LittleEndian.Uint32(buf[3:]))
+		n.values = make([][]byte, 0, room)
 		for i := 0; i < count; i++ {
 			k, err := r.bytes16()
 			if err != nil {
@@ -90,7 +98,8 @@ func deserialize(buf pager.Page) (*node, error) {
 			n.values = append(n.values, v)
 		}
 	case flagInternal:
-		n.children = append(n.children, pager.PageID(binary.LittleEndian.Uint32(buf[3:])))
+		n.children = make([]pager.PageID, 1, room+1)
+		n.children[0] = pager.PageID(binary.LittleEndian.Uint32(buf[3:]))
 		for i := 0; i < count; i++ {
 			k, err := r.bytes16()
 			if err != nil {
@@ -125,7 +134,9 @@ func (r *pageReader) take(n int) ([]byte, error) {
 	return b, nil
 }
 
-// bytes16 reads a 2-byte length followed by that many bytes, and copies them.
+// bytes16 reads a 2-byte length followed by that many bytes. The result is a
+// part of the page, with no room to grow, so that an append to it copies it
+// instead of writing over what follows it in the page.
 func (r *pageReader) bytes16() ([]byte, error) {
 	l, err := r.take(2)
 	if err != nil {
@@ -135,7 +146,7 @@ func (r *pageReader) bytes16() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(nil), b...), nil
+	return b[:len(b):len(b)], nil
 }
 
 func (r *pageReader) uint32() (uint32, error) {

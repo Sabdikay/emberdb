@@ -66,6 +66,10 @@ type Options struct {
 	// CheckpointSize is the log size that triggers a checkpoint (0 means
 	// DefaultCheckpointSize).
 	CheckpointSize int64
+	// CacheSize is how many bytes of pages to keep in memory, so that reading
+	// them again does not go to the files (0 means DefaultCacheSize; a
+	// negative value means no cache).
+	CacheSize int64
 	// BusyTimeout is how long Begin and Upgrade wait for an open write
 	// transaction to end before they fail with ErrBusy (0 means
 	// DefaultBusyTimeout; a negative value waits for as long as it takes).
@@ -82,6 +86,7 @@ type DB struct {
 	opts     Options
 	pager    *pager.Pager
 	log      *wal.Log
+	cache    *pageCache
 	pageSize int
 
 	wlock   chan struct{} // holds a token while a write transaction is open
@@ -123,6 +128,12 @@ func Open(path string, opts *Options) (*DB, error) {
 	}
 	if o.BusyTimeout == 0 {
 		o.BusyTimeout = DefaultBusyTimeout
+	}
+	switch {
+	case o.CacheSize == 0:
+		o.CacheSize = DefaultCacheSize
+	case o.CacheSize < 0:
+		o.CacheSize = 0
 	}
 	dbf, createdDB, err := o.fs.OpenFile(path)
 	if err != nil {
@@ -172,6 +183,7 @@ func open(o Options, path string, dbf, walf vfs.File, created bool) (*DB, error)
 	}
 	d := &DB{
 		opts: o, pager: p, log: log, pageSize: pageSize,
+		cache:    newPageCache(int(o.CacheSize / int64(pageSize))),
 		wlock:    make(chan struct{}, 1),
 		closing:  make(chan struct{}),
 		versions: versionIndex{},
@@ -357,7 +369,7 @@ func (d *DB) BeginRead() (*Tx, error) {
 	}
 	snap := d.latest
 	d.addReader(snap.seq)
-	return &Tx{db: d, snap: snap, tree: btree.New(snapStore{d, snap.seq}, snap.root)}, nil
+	return &Tx{db: d, snap: snap, tree: btree.New(snapStore{d: d, seq: snap.seq}, snap.root)}, nil
 }
 
 // View runs fn in a read transaction and ends the transaction afterwards.
@@ -431,20 +443,23 @@ func (d *DB) Scan(fn func(key, value []byte) bool) error {
 }
 
 // Check verifies the committed database: the structure of the B+tree, and a
-// free list without cycles whose pages are not in the tree.
+// free list without cycles whose pages are not in the tree. It reads every
+// page from the files, not from the cache.
 func (d *DB) Check() error {
 	return d.View(func(tx *Tx) error {
-		if err := tx.tree.Check(); err != nil {
+		store := snapStore{d: d, seq: tx.snap.seq, fromFiles: true}
+		tree := btree.New(store, tx.snap.root)
+		if err := tree.Check(); err != nil {
 			return err
 		}
 		inTree := map[pager.PageID]bool{}
-		if err := tx.tree.Pages(func(id pager.PageID) error {
+		if err := tree.Pages(func(id pager.PageID) error {
 			inTree[id] = true
 			return nil
 		}); err != nil {
 			return err
 		}
-		return walkFree(snapStore{d, tx.snap.seq}, tx.snap.freeHead, tx.snap.pageCount, func(id pager.PageID) error {
+		return walkFree(store, tx.snap.freeHead, tx.snap.pageCount, func(id pager.PageID) error {
 			if inTree[id] {
 				return fmt.Errorf("emberdb: page %d is both in the tree and on the free list", id)
 			}

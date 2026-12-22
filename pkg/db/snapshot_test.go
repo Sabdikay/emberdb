@@ -160,7 +160,7 @@ func freePages(t *testing.T, d *DB) int {
 	t.Helper()
 	n := 0
 	err := d.View(func(tx *Tx) error {
-		return walkFree(snapStore{d, tx.snap.seq}, tx.snap.freeHead, tx.snap.pageCount, func(pager.PageID) error {
+		return walkFree(snapStore{d: d, seq: tx.snap.seq}, tx.snap.freeHead, tx.snap.pageCount, func(pager.PageID) error {
 			n++
 			return nil
 		})

@@ -19,6 +19,7 @@ func BenchmarkDB(b *testing.B) {
 	}{
 		{"Sync", Options{}},
 		{"NoSync", Options{NoSync: true}},
+		{"NoCache", Options{NoSync: true, CacheSize: -1}},
 	} {
 		b.Run(mode.name, func(b *testing.B) {
 			for _, op := range []struct {
@@ -28,6 +29,7 @@ func BenchmarkDB(b *testing.B) {
 				{"Put", benchPut},
 				{"PutBatch100", benchPutBatch},
 				{"Get100K", benchGet},
+				{"GetParallel100K", benchGetParallel},
 				{"Scan100K", benchScan},
 			} {
 				b.Run(op.name, func(b *testing.B) {
@@ -99,6 +101,19 @@ func benchGet(b *testing.B, d *DB) {
 			b.Fatalf("get: found=%v err=%v", ok, err)
 		}
 	}
+}
+
+func benchGetParallel(b *testing.B, d *DB) {
+	seedBenchReads(b, d)
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for i := 0; pb.Next(); i += 7919 { // a prime, to jump around the leaves
+			if _, ok, err := d.Get(benchKey(i % benchReadKeys)); err != nil || !ok {
+				b.Errorf("get: found=%v err=%v", ok, err)
+				return
+			}
+		}
+	})
 }
 
 func benchScan(b *testing.B, d *DB) {
