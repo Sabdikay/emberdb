@@ -18,6 +18,15 @@ On Linux and macOS, run the tests with the race detector too:
 `go test ./... -short` runs a lighter version of the crash tests, which is
 handy while you work.
 
+`go run ./cmd/playground` builds the [playground](https://retgere5.github.io/emberdb/)
+and shows it on http://localhost:8080. The page itself is in
+`cmd/playground/web`, and what happens behind it in `internal/playground`. The
+test of the program it runs needs Node:
+
+    GOOS=js GOARCH=wasm go test ./cmd/playground -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
+
+Before Go 1.24, that script was in `misc/wasm`.
+
 ## What a change needs
 
 - A test that fails without the change and passes with it. For a bug, the

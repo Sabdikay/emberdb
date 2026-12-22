@@ -11,7 +11,11 @@ that let readers see a consistent snapshot without waiting for a writer. A
 test suite crashes the database at every single file operation to prove it.
 No dependencies outside the standard library.
 
-![An emberdb shell session: create a table, insert rows, select with WHERE and ORDER BY, and EXPLAIN a primary key lookup.](docs/shell.svg)
+[![The playground after a power cut. The blocks of both files that are safe still glow, the last one is torn, and a breaker waits to be turned back on.](cmd/playground/web/card.jpg)](https://retgere5.github.io/emberdb/)
+
+**[Cut the power on it in your browser.](https://retgere5.github.io/emberdb/)** The page runs
+emberdb itself, compiled to WebAssembly, and lets you hit the breaker in the
+middle of a write.
 
 ## Try it
 
@@ -20,6 +24,8 @@ No dependencies outside the standard library.
 
 or, from a clone, `go run ./cmd/emberdb shop.db`. Statements end with `;`,
 and `.help` lists the shell's commands.
+
+![An emberdb shell session: create a table, insert rows, select with WHERE and ORDER BY, and EXPLAIN a primary key lookup.](docs/shell.svg)
 
 From Go:
 
@@ -201,19 +207,21 @@ to run the tests and what a change needs.
 
 ## Layout
 
-    *.go               the SQL engine: catalog, encoding, evaluation, planner, executor
-    cmd/emberdb        interactive SQL shell
-    pkg/sql            SQL lexer, parser and syntax tree
-    pkg/db             key-value store: transactions, commit, checkpoints, recovery
-    pkg/wal            write-ahead log of full page images
-    pkg/btree          B+tree: nodes, split, delete/merge, scan, invariant checks
-    pkg/pager          fixed-size page I/O over a file
-    pkg/vfs            file system interface the storage layers run on
-    internal/crashfs   in-memory file system that simulates crashes, for tests
-    internal/bank      bank transfer workload for the kill test and the demo
-    cmd/crashdemo      kill-and-recover demo
-    cmd/injectdemo     SQL injection, as the parser reads it
-    docs               one article per phase
+    *.go                 the SQL engine: catalog, encoding, evaluation, planner, executor
+    cmd/emberdb          interactive SQL shell
+    cmd/playground       the page that runs emberdb in the browser
+    pkg/sql              SQL lexer, parser and syntax tree
+    pkg/db               key-value store: transactions, commit, checkpoints, recovery
+    pkg/wal              write-ahead log of full page images
+    pkg/btree            B+tree: nodes, split, delete/merge, scan, invariant checks
+    pkg/pager            fixed-size page I/O over a file
+    pkg/vfs              file system interface the storage layers run on
+    internal/crashfs     in-memory file system that simulates crashes, for tests
+    internal/bank        bank transfer workload for the kill test and the demo
+    internal/playground  what happens behind that page: a bank, a slow disk, power cuts
+    cmd/crashdemo        kill-and-recover demo
+    cmd/injectdemo       SQL injection, as the parser reads it
+    docs                 one article per phase
 
 ## Running the tests
 

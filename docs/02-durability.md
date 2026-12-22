@@ -317,6 +317,11 @@ never got to print the number. That transfer is committed as far as the disk is
 concerned. This is also why the kill test cannot replace the simulated power
 losses. A kill never loses the page cache, and a power loss does.
 
+For that, there is [a page with a breaker](https://retgere5.github.io/emberdb/). It
+runs emberdb in the browser on the simulated disk from above, slowed down until
+you can hit the breaker in the middle of a write, and shows what is left on the
+disk and what recovery makes of it.
+
 ## What it does not do
 
 - It trusts `fsync`. Some disks report writes as done while they are still in a

@@ -30,3 +30,14 @@ jobs:
         run: go test ./... -count=1
       - name: Crash demo
         run: go run ./cmd/crashdemo -rounds 3
+      - name: Build the playground
+        if: runner.os == 'Linux'
+        run: go run ./cmd/playground -out "$RUNNER_TEMP/site"
+      - name: Test what it runs in the browser
+        if: runner.os == 'Linux'
+        run: |
+          go vet ./cmd/playground ./internal/playground
+          go test ./cmd/playground ./internal/playground -exec "$(go env GOROOT)/misc/wasm/go_js_wasm_exec"
+        env:
+          GOOS: js
+          GOARCH: wasm

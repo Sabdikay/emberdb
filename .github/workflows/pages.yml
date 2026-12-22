@@ -1,0 +1,43 @@
+name: Playground
+
+# Builds the page that runs emberdb in the browser and puts it on
+# https://retgere5.github.io/emberdb/
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false # there is nothing to cache without dependencies
+      - name: Build the page
+        run: go run ./cmd/playground -out site
+      # CI tests with the oldest Go that has to work. The page gets the newest.
+      - name: Test what it runs
+        run: go test ./cmd/playground ./internal/playground -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
+        env:
+          GOOS: js
+          GOARCH: wasm
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
