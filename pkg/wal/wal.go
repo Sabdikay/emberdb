@@ -93,7 +93,7 @@ func (l *Log) parseHeader(h []byte) {
 		return
 	}
 	pageSize := int(binary.LittleEndian.Uint32(h[8:]))
-	if pageSize < 64 {
+	if pageSize < pager.MinPageSize || pageSize > pager.MaxPageSize {
 		return
 	}
 	l.valid = true
@@ -228,9 +228,17 @@ func (l *Log) nextSalt() (uint64, error) {
 	return randUint64()
 }
 
+// chunkSize is how many bytes of a transaction Append writes at a time. Its
+// pages are in memory already, so this caps how much more a large one takes.
+// Tests make it smaller.
+var chunkSize = 1 << 20
+
 // Append writes the frames of one transaction, marks the last one as the
 // commit frame, and syncs. The transaction is durable once Append returns
 // nil. It returns the offset of the first frame.
+//
+// A large transaction takes several writes. A crash between two of them
+// leaves frames without a commit frame, which Committed leaves out.
 func (l *Log) Append(frames []Frame) (int64, error) {
 	if !l.ready {
 		return 0, errors.New("wal: append before reset")
@@ -238,30 +246,41 @@ func (l *Log) Append(frames []Frame) (int64, error) {
 	if len(frames) == 0 {
 		return 0, errors.New("wal: empty transaction")
 	}
-	frameSize := l.FrameSize()
-	buf := make([]byte, len(frames)*frameSize)
-	for i, fr := range frames {
+	for _, fr := range frames {
 		if len(fr.Data) != l.pageSize {
 			return 0, fmt.Errorf("wal: page %d has %d bytes, want %d", fr.PageID, len(fr.Data), l.pageSize)
 		}
-		b := buf[i*frameSize : (i+1)*frameSize]
-		binary.LittleEndian.PutUint32(b[0:], uint32(fr.PageID))
-		if i == len(frames)-1 {
-			binary.LittleEndian.PutUint32(b[4:], flagCommit)
-		}
-		binary.LittleEndian.PutUint64(b[8:], l.salt)
-		copy(b[FrameHeaderSize:], fr.Data)
-		binary.LittleEndian.PutUint32(b[16:], frameChecksum(b))
 	}
-	first := l.end
-	if _, err := l.f.WriteAt(buf, first); err != nil {
-		return 0, err
+	first, frameSize := l.end, l.FrameSize()
+	perChunk := max(1, chunkSize/frameSize)
+	buf := make([]byte, min(perChunk, len(frames))*frameSize)
+	for i := 0; i < len(frames); i += perChunk {
+		chunk := frames[i:min(i+perChunk, len(frames))]
+		for j, fr := range chunk {
+			l.putFrame(buf[j*frameSize:(j+1)*frameSize], fr, i+j == len(frames)-1)
+		}
+		if _, err := l.f.WriteAt(buf[:len(chunk)*frameSize], first+int64(i)*int64(frameSize)); err != nil {
+			return 0, err
+		}
 	}
 	if err := l.sync(); err != nil {
 		return 0, err
 	}
-	l.end += int64(len(buf))
+	l.end += int64(len(frames)) * int64(frameSize)
 	return first, nil
+}
+
+// putFrame encodes a frame into b, which may hold an older one.
+func (l *Log) putFrame(b []byte, fr Frame, commit bool) {
+	flags := uint32(0)
+	if commit {
+		flags = flagCommit
+	}
+	binary.LittleEndian.PutUint32(b[0:], uint32(fr.PageID))
+	binary.LittleEndian.PutUint32(b[4:], flags)
+	binary.LittleEndian.PutUint64(b[8:], l.salt)
+	copy(b[FrameHeaderSize:], fr.Data)
+	binary.LittleEndian.PutUint32(b[16:], frameChecksum(b))
 }
 
 func (l *Log) sync() error {

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -219,6 +220,59 @@ func recoverAfterEveryCrash(t *testing.T, seed int64, every int) {
 				second = crashfs.Model{Unsynced: crashfs.KeepUnsynced, Tear: true, Seed: int64(k)}
 			}
 			checkRecovered(t, r.Restart(second), run, fmt.Sprintf("seed %d, crash at op %d, then at op %d of recovery", seed, n, k))
+		}
+	}
+}
+
+// The log takes a large transaction in several writes. A crash at any of
+// them, or at the sync that follows, keeps all of the transaction or none.
+func TestCrashInsideLargeCommit(t *testing.T) {
+	const keys = 1500
+	value := bytes.Repeat([]byte("v"), 1000)
+	// run commits one key and then the large transaction, whose commit starts
+	// after the returned number of file operations.
+	run := func(fs *crashfs.FS) (before int, err error) {
+		d, err := Open(memPath, &Options{CheckpointSize: 1 << 30, fs: fs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustPut(t, d, "first", "1")
+		tx, err := d.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < keys; i++ {
+			if err := tx.Put([]byte(fmt.Sprintf("k%04d", i)), value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return fs.Ops(), tx.Commit()
+	}
+	dry := crashfs.New()
+	before, err := run(dry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := dry.Ops() - before
+	if ops < 3 {
+		t.Fatalf("the large commit took %d file operations; it should take several writes and a sync", ops)
+	}
+	for n := 1; n <= ops; n++ {
+		fs := crashfs.New()
+		fs.CrashAfter(before + n)
+		if _, err := run(fs); !errors.Is(err, crashfs.ErrCrashed) {
+			t.Fatalf("crash at operation %d of the commit: Commit = %v", n, err)
+		}
+		for i, m := range crashModels {
+			d := openTest(t, fs.Restart(m), memPath, Options{})
+			if err := d.Check(); err != nil {
+				t.Fatalf("operation %d, model %d: Check: %v", n, i, err)
+			}
+			got := len(dump(t, d))
+			if got != 1 && (got != 1+keys || n < ops) {
+				t.Fatalf("crash at operation %d of %d, model %d: %d keys after recovery, want 1 or, at the sync, %d", n, ops, i, got, 1+keys)
+			}
+			d.Close()
 		}
 	}
 }

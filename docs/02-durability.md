@@ -134,6 +134,11 @@ if commit {
 }
 ```
 
+That rule also lets a large transaction go into the log a megabyte at a time,
+so that it does not need a second copy of itself in memory. A crash after the
+first megabyte leaves good frames with no commit frame behind them, and the
+next start passes over them like any other commit that did not finish.
+
 ## Commit, step by step
 
 With the log in place, a commit runs in this order:

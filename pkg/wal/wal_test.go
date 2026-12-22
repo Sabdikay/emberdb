@@ -2,6 +2,10 @@ package wal
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
 	"path/filepath"
 	"testing"
 
@@ -23,7 +27,7 @@ func frames(ids ...int) []Frame {
 	return out
 }
 
-func openLog(t *testing.T, fs vfs.FS, name string, noSync bool) *Log {
+func openLog(t testing.TB, fs vfs.FS, name string, noSync bool) *Log {
 	t.Helper()
 	f, _, err := fs.OpenFile(name)
 	if err != nil {
@@ -75,14 +79,14 @@ func sameTxs(a, b [][]int) bool {
 	return true
 }
 
-func mustAppend(t *testing.T, l *Log, ids ...int) {
+func mustAppend(t testing.TB, l *Log, ids ...int) {
 	t.Helper()
 	if _, err := l.Append(frames(ids...)); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 }
 
-func mustReset(t *testing.T, l *Log, fresh bool) {
+func mustReset(t testing.TB, l *Log, fresh bool) {
 	t.Helper()
 	if err := l.Reset(testPageSize, fresh); err != nil {
 		t.Fatalf("Reset: %v", err)
@@ -91,7 +95,7 @@ func mustReset(t *testing.T, l *Log, fresh bool) {
 
 // logWith returns an in-memory file system holding a log with the given
 // transactions, plus the raw bytes of that log.
-func logWith(t *testing.T, txs ...[]int) (*crashfs.FS, []byte) {
+func logWith(t testing.TB, txs ...[]int) (*crashfs.FS, []byte) {
 	t.Helper()
 	fs := crashfs.New()
 	l := openLog(t, fs, "db.wal", false)
@@ -276,4 +280,131 @@ func TestResetIsDurable(t *testing.T) {
 	if got := committedIDs(t, r); len(got) != 0 {
 		t.Fatalf("frames from before the reset came back: %v", got)
 	}
+}
+
+// setChunk makes Append write n frames at a time for the rest of the test.
+func setChunk(t *testing.T, n int) {
+	old := chunkSize
+	chunkSize = n * frameSize
+	t.Cleanup(func() { chunkSize = old })
+}
+
+func TestAppendInChunks(t *testing.T) {
+	setChunk(t, 2)
+	fs := crashfs.New()
+	l := openLog(t, fs, "db.wal", false)
+	mustReset(t, l, false)
+	before := len(fs.Log())
+	mustAppend(t, l, 1, 2, 3, 4, 5)
+	var kinds []crashfs.OpKind
+	for _, op := range fs.Log()[before:] {
+		kinds = append(kinds, op.Kind)
+	}
+	want := []crashfs.OpKind{crashfs.OpWrite, crashfs.OpWrite, crashfs.OpWrite, crashfs.OpSync}
+	if fmt.Sprint(kinds) != fmt.Sprint(want) {
+		t.Fatalf("Append did %v, want %v", kinds, want)
+	}
+	mustAppend(t, l, 6)
+	if got := committedIDs(t, openLog(t, fs, "db.wal", false)); !sameTxs(got, [][]int{{1, 2, 3, 4, 5}, {6}}) {
+		t.Fatalf("Committed = %v", got)
+	}
+	if want := int64(HeaderSize + 6*frameSize); l.Size() != want {
+		t.Fatalf("Size = %d, want %d", l.Size(), want)
+	}
+}
+
+// A crash between two chunks leaves frames without a commit frame behind,
+// even if every byte written so far reaches the disk.
+func TestCrashBetweenChunks(t *testing.T) {
+	setChunk(t, 2)
+	for n := 1; n <= 4; n++ { // three writes and the sync
+		fs := crashfs.New()
+		l := openLog(t, fs, "db.wal", false)
+		mustReset(t, l, false)
+		mustAppend(t, l, 1, 2, 3)
+		if err := fs.SyncDir("."); err != nil {
+			t.Fatal(err)
+		}
+		fs.CrashAfter(n)
+		if _, err := l.Append(frames(4, 5, 6, 7, 8)); !errors.Is(err, crashfs.ErrCrashed) {
+			t.Fatalf("crash at operation %d: Append = %v", n, err)
+		}
+		want := [][]int{{1, 2, 3}}
+		if n == 4 {
+			want = append(want, []int{4, 5, 6, 7, 8}) // all of it was written
+		}
+		after := fs.Restart(crashfs.Model{Unsynced: crashfs.KeepUnsynced})
+		if got := committedIDs(t, openLog(t, after, "db.wal", false)); !sameTxs(got, want) {
+			t.Fatalf("crash at operation %d: Committed = %v, want %v", n, got, want)
+		}
+	}
+}
+
+func TestAppendChecksEveryPageFirst(t *testing.T) {
+	setChunk(t, 1)
+	fs, _ := logWith(t, []int{1})
+	l := openLog(t, fs, "db.wal", false)
+	mustReset(t, l, false)
+	size, ops := l.Size(), fs.Ops()
+	bad := append(frames(2, 3), Frame{PageID: 4, Data: make(pager.Page, testPageSize-1)})
+	if _, err := l.Append(bad); err == nil {
+		t.Fatal("Append took a page of the wrong size")
+	}
+	if l.Size() != size || fs.Ops() != ops {
+		t.Fatal("the refused Append wrote to the log")
+	}
+}
+
+// seal makes the checksums and salts of a log right, whatever it holds.
+func seal(b []byte) {
+	if len(b) < HeaderSize {
+		return
+	}
+	binary.LittleEndian.PutUint32(b[0:], magic)
+	binary.LittleEndian.PutUint32(b[4:], version)
+	binary.LittleEndian.PutUint32(b[24:], crc32.Checksum(b[:24], crcTable))
+	size := FrameHeaderSize + int64(binary.LittleEndian.Uint32(b[8:]))
+	for off := int64(HeaderSize); off+size <= int64(len(b)); off += size {
+		fr := b[off : off+size]
+		copy(fr[8:16], b[16:24])
+		binary.LittleEndian.PutUint32(fr[16:], frameChecksum(fr))
+	}
+}
+
+// FuzzCommitted opens any bytes as a log. Damage ends the log, it is never an
+// error, and every frame that counts holds one page that is really in the
+// file. The checksums keep a fuzzer out of most of the reader, so with sealed
+// set they are made right first.
+func FuzzCommitted(f *testing.F) {
+	_, log := logWith(f, []int{1, 2}, []int{3}, []int{1, 4, 5})
+	f.Add(log, false)
+	f.Add(log[:len(log)-frameSize/2], false)
+	f.Add(log, true)
+	f.Add(log[:HeaderSize], true)
+	f.Add([]byte{}, false)
+	f.Fuzz(func(t *testing.T, b []byte, sealed bool) {
+		if sealed {
+			b = append([]byte(nil), b...)
+			seal(b)
+		}
+		fs := crashfs.New()
+		fs.WriteFile("db.wal", b)
+		l := openLog(t, fs, "db.wal", false)
+		txs, err := l.Committed()
+		if err != nil {
+			t.Fatalf("Committed: %v", err)
+		}
+		n := 0
+		for _, tx := range txs {
+			for _, fr := range tx {
+				if len(fr.Data) != l.PageSize() {
+					t.Fatalf("a frame of %d bytes in a log of %d-byte pages", len(fr.Data), l.PageSize())
+				}
+				n++
+			}
+		}
+		if end := HeaderSize + n*l.FrameSize(); n > 0 && end > len(b) {
+			t.Fatalf("%d frames end at byte %d of a %d-byte file", n, end, len(b))
+		}
+	})
 }
