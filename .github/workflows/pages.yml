@@ -30,7 +30,6 @@ jobs:
           cache: false # there is nothing to cache without dependencies
       - name: Build the page
         run: go run ./cmd/playground -out site
-      # CI tests with the oldest Go that has to work. The page gets the newest.
       # A program in the browser has room for 8 KB of environment variables, and
       # this machine has more than that, so the test gets only what it needs.
       - name: Test what it runs

@@ -30,6 +30,13 @@ jobs:
         run: go test ./... -count=1
       - name: Crash demo
         run: go run ./cmd/crashdemo -rounds 3
+      # The page gets the newest Go. Before 1.23, goroutines in a browser can
+      # keep each other from running.
+      - uses: actions/setup-go@v7
+        if: runner.os == 'Linux'
+        with:
+          go-version: stable
+          cache: false
       - name: Build the playground
         if: runner.os == 'Linux'
         run: go run ./cmd/playground -out "$RUNNER_TEMP/site"
@@ -40,4 +47,4 @@ jobs:
           # There is room for 8 KB of environment variables, so not for all of them.
           env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm \
             go test ./cmd/playground ./internal/playground \
-            -exec "$(go env GOROOT)/misc/wasm/go_js_wasm_exec"
+            -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
