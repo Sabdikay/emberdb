@@ -23,6 +23,14 @@ type PageStore interface {
 // the page size. Nothing has been changed when it is returned.
 var ErrEntryTooLarge = errors.New("entry too large")
 
+// maxDepth is more levels than any tree has. A tree gains one only when its
+// root overflows, which takes about twice the entries it took the time before,
+// and page numbers run out long before 64 of those. A path that is longer
+// goes in a circle through damaged pages.
+const maxDepth = 64
+
+var errTooDeep = fmt.Errorf("the tree is more than %d levels deep: its pages are damaged", maxDepth)
+
 // Tree is a B+tree stored in the pages of a PageStore. The caller keeps track
 // of the root page id; it changes when the tree grows or shrinks.
 type Tree struct {
@@ -83,23 +91,33 @@ func childIndex(n *node, key []byte) int {
 	return i
 }
 
-// Search returns the value for key if present.
-func (t *Tree) Search(key []byte) ([]byte, bool, error) {
+// leafFor goes down from the root to the leaf where key belongs.
+func (t *Tree) leafFor(key []byte) (pager.PageID, *node, error) {
 	id := t.rootID
-	for {
+	for depth := 0; depth < maxDepth; depth++ {
 		n, err := t.loadNode(id)
 		if err != nil {
-			return nil, false, err
+			return 0, nil, err
 		}
 		if n.isLeaf {
-			i := leafSearch(n, key)
-			if i < len(n.keys) && bytes.Equal(n.keys[i], key) {
-				return n.values[i], true, nil
-			}
-			return nil, false, nil
+			return id, n, nil
 		}
 		id = n.children[childIndex(n, key)]
 	}
+	return 0, nil, errTooDeep
+}
+
+// Search returns the value for key if present.
+func (t *Tree) Search(key []byte) ([]byte, bool, error) {
+	_, n, err := t.leafFor(key)
+	if err != nil {
+		return nil, false, err
+	}
+	i := leafSearch(n, key)
+	if i < len(n.keys) && bytes.Equal(n.keys[i], key) {
+		return n.values[i], true, nil
+	}
+	return nil, false, nil
 }
 
 // maxEntryBytes is the largest a single entry may be, so at least 3 fit per page.
@@ -118,7 +136,7 @@ func (t *Tree) Insert(key, value []byte) error {
 	if n := 2 + len(key) + 2 + len(value); n > t.maxEntryBytes() {
 		return fmt.Errorf("%w: %d bytes (max %d)", ErrEntryTooLarge, n, t.maxEntryBytes())
 	}
-	split, sepKey, rightID, err := t.insert(t.rootID, key, value)
+	split, sepKey, rightID, err := t.insert(t.rootID, key, value, 0)
 	if err != nil {
 		return err
 	}
@@ -142,7 +160,10 @@ func (t *Tree) Insert(key, value []byte) error {
 
 // insert descends to the correct leaf, inserts, and splits on the way back up.
 // When a node splits it returns the separator key and the new right page id.
-func (t *Tree) insert(id pager.PageID, key, value []byte) (bool, []byte, pager.PageID, error) {
+func (t *Tree) insert(id pager.PageID, key, value []byte, depth int) (bool, []byte, pager.PageID, error) {
+	if depth == maxDepth {
+		return false, nil, 0, errTooDeep
+	}
 	n, err := t.loadNode(id)
 	if err != nil {
 		return false, nil, 0, err
@@ -163,7 +184,7 @@ func (t *Tree) insert(id pager.PageID, key, value []byte) (bool, []byte, pager.P
 	}
 
 	ci := childIndex(n, key)
-	split, sepKey, rightID, err := t.insert(n.children[ci], key, value)
+	split, sepKey, rightID, err := t.insert(n.children[ci], key, value, depth+1)
 	if err != nil {
 		return false, nil, 0, err
 	}
@@ -300,15 +321,14 @@ func (t *Tree) Scan(fn func(key, value []byte) bool) error {
 // until fn returns false. It goes down to the leaf where start belongs and
 // then follows the leaf chain.
 func (t *Tree) ScanFrom(start []byte, fn func(key, value []byte) bool) error {
-	n, err := t.loadNode(t.rootID)
+	id, n, err := t.leafFor(start)
 	if err != nil {
 		return err
 	}
-	for !n.isLeaf {
-		if n, err = t.loadNode(n.children[childIndex(n, start)]); err != nil {
-			return err
-		}
-	}
+	// The chain of a damaged tree can lead in a circle. To notice, it is
+	// enough to remember one leaf, as long as it is a later one from time to
+	// time: after 1 step, then 2, 4, 8 and so on (Brent's algorithm).
+	mark, steps, limit := id, 0, 1
 	for i := leafSearch(n, start); ; i = 0 {
 		for ; i < len(n.keys); i++ {
 			if !fn(n.keys[i], n.values[i]) {
@@ -318,15 +338,25 @@ func (t *Tree) ScanFrom(start []byte, fn func(key, value []byte) bool) error {
 		if n.nextLeaf == 0 {
 			return nil
 		}
-		if n, err = t.loadNode(n.nextLeaf); err != nil {
+		if n.nextLeaf == mark {
+			return fmt.Errorf("the leaves after page %d lead back to it", mark)
+		}
+		id = n.nextLeaf
+		if steps++; steps == limit {
+			mark, steps, limit = id, 0, 2*limit
+		}
+		if n, err = t.loadNode(id); err != nil {
 			return err
+		}
+		if !n.isLeaf {
+			return fmt.Errorf("the leaf chain leads to page %d, which is not a leaf", id)
 		}
 	}
 }
 
 // Delete removes key if present, rebalancing as needed.
 func (t *Tree) Delete(key []byte) (bool, error) {
-	existed, err := t.del(t.rootID, key)
+	existed, err := t.del(t.rootID, key, 0)
 	if err != nil || !existed {
 		return existed, err
 	}
@@ -346,7 +376,10 @@ func (t *Tree) Delete(key []byte) (bool, error) {
 }
 
 // del removes key from the subtree at id; the parent repairs child underflow.
-func (t *Tree) del(id pager.PageID, key []byte) (bool, error) {
+func (t *Tree) del(id pager.PageID, key []byte, depth int) (bool, error) {
+	if depth == maxDepth {
+		return false, errTooDeep
+	}
 	n, err := t.loadNode(id)
 	if err != nil {
 		return false, err
@@ -361,7 +394,7 @@ func (t *Tree) del(id pager.PageID, key []byte) (bool, error) {
 		return true, t.storeNode(id, n)
 	}
 	ci := childIndex(n, key)
-	existed, err := t.del(n.children[ci], key)
+	existed, err := t.del(n.children[ci], key, depth+1)
 	if err != nil || !existed {
 		return existed, err
 	}
@@ -393,7 +426,7 @@ func (t *Tree) rebalance(parent *node, ci int) error {
 	// Prefer a merge that fits within a page.
 	if ci > 0 {
 		leftID := parent.children[ci-1]
-		left, err := t.loadNode(leftID)
+		left, err := t.loadSibling(leftID, child)
 		if err != nil {
 			return err
 		}
@@ -407,7 +440,7 @@ func (t *Tree) rebalance(parent *node, ci int) error {
 	}
 	if ci < len(parent.children)-1 {
 		rightID := parent.children[ci+1]
-		right, err := t.loadNode(rightID)
+		right, err := t.loadSibling(rightID, child)
 		if err != nil {
 			return err
 		}
@@ -426,7 +459,7 @@ func (t *Tree) rebalance(parent *node, ci int) error {
 	// old one, which would otherwise overflow the parent on the next store.
 	if ci > 0 {
 		leftID := parent.children[ci-1]
-		left, err := t.loadNode(leftID)
+		left, err := t.loadSibling(leftID, child)
 		if err != nil {
 			return err
 		}
@@ -437,7 +470,7 @@ func (t *Tree) rebalance(parent *node, ci int) error {
 	}
 	if ci < len(parent.children)-1 {
 		rightID := parent.children[ci+1]
-		right, err := t.loadNode(rightID)
+		right, err := t.loadSibling(rightID, child)
 		if err != nil {
 			return err
 		}
@@ -451,6 +484,16 @@ func (t *Tree) rebalance(parent *node, ci int) error {
 	// the parent (or every sibling holds a single oversized entry); leave the
 	// child underfull but valid rather than corrupt a page.
 	return nil
+}
+
+// loadSibling loads a page that shares its parent with child. The two are on
+// the same level of the tree, so a leaf next to an internal node is damage.
+func (t *Tree) loadSibling(id pager.PageID, child *node) (*node, error) {
+	n, err := t.loadNode(id)
+	if err == nil && n.isLeaf != child.isLeaf {
+		err = fmt.Errorf("page %d is not on the same level as the page next to it", id)
+	}
+	return n, err
 }
 
 // mergedSizeBytes returns the serialized size the merged node would have if
@@ -567,12 +610,15 @@ func errRevisited(id pager.PageID) error {
 // a valid tree no page is reachable twice, so it returns an error when it
 // meets a page again, which a damaged file can cause with a cycle.
 func (t *Tree) Pages(fn func(id pager.PageID) error) error {
-	return t.pages(t.rootID, map[pager.PageID]bool{}, fn)
+	return t.pages(t.rootID, 0, map[pager.PageID]bool{}, fn)
 }
 
-func (t *Tree) pages(id pager.PageID, seen map[pager.PageID]bool, fn func(id pager.PageID) error) error {
+func (t *Tree) pages(id pager.PageID, depth int, seen map[pager.PageID]bool, fn func(id pager.PageID) error) error {
 	if seen[id] {
 		return errRevisited(id)
+	}
+	if depth == maxDepth {
+		return errTooDeep
 	}
 	seen[id] = true
 	if err := fn(id); err != nil {
@@ -586,7 +632,7 @@ func (t *Tree) pages(id pager.PageID, seen map[pager.PageID]bool, fn func(id pag
 		return nil
 	}
 	for _, c := range n.children {
-		if err := t.pages(c, seen, fn); err != nil {
+		if err := t.pages(c, depth+1, seen, fn); err != nil {
 			return err
 		}
 	}
@@ -594,60 +640,39 @@ func (t *Tree) pages(id pager.PageID, seen map[pager.PageID]bool, fn func(id pag
 }
 
 // Check verifies the tree's structure: key order and bounds in every node,
-// child counts, equal leaf depth, and a globally ordered leaf chain. A page
-// that can be reached twice from the root is an error.
+// child counts, equal leaf depth, and a leaf chain that visits every leaf in
+// order. A page that can be reached twice from the root is an error.
 func (t *Tree) Check() error {
-	if _, err := t.checkNode(t.rootID, nil, nil, true, map[pager.PageID]bool{}); err != nil {
+	c := checker{t: t, seen: map[pager.PageID]bool{}}
+	if _, err := c.checkNode(t.rootID, nil, nil, 0); err != nil {
 		return err
 	}
-	// Is the leaf chain globally ordered? checkNode has shown that the pointers
-	// to children lead to no cycle, so the leftmost leaf is safe to find. The
-	// chain has its own pointers, which can form a cycle of leaves.
-	id := t.rootID
-	n, err := t.loadNode(id)
-	if err != nil {
-		return err
+	if c.link != 0 {
+		return fmt.Errorf("the last leaf links to page %d", c.link)
 	}
-	for !n.isLeaf {
-		id = n.children[0]
-		if n, err = t.loadNode(id); err != nil {
-			return err
-		}
-	}
-	var prev []byte
-	first := true
-	leaves := map[pager.PageID]bool{}
-	for {
-		if leaves[id] {
-			return errRevisited(id)
-		}
-		leaves[id] = true
-		for _, k := range n.keys {
-			if !first && bytes.Compare(prev, k) >= 0 {
-				return fmt.Errorf("leaf chain not ordered: %q >= %q", prev, k)
-			}
-			prev = k
-			first = false
-		}
-		if n.nextLeaf == 0 {
-			return nil
-		}
-		id = n.nextLeaf
-		if n, err = t.loadNode(id); err != nil {
-			return err
-		}
-	}
+	return nil
+}
+
+// checker is what Check knows so far on its way through a tree.
+type checker struct {
+	t      *Tree
+	seen   map[pager.PageID]bool // the pages visited
+	leaves int                   // how many of them were leaves
+	link   pager.PageID          // where the last one says the next leaf is
 }
 
 // checkNode returns the depth of the subtree and validates ordering/bounds.
-// lo/hi are inherited bounds from ancestors (nil = unbounded). seen holds the
-// pages visited so far.
-func (t *Tree) checkNode(id pager.PageID, lo, hi []byte, isRoot bool, seen map[pager.PageID]bool) (int, error) {
-	if seen[id] {
+// lo/hi are inherited bounds from ancestors (nil = unbounded), and level is 0
+// at the root.
+func (c *checker) checkNode(id pager.PageID, lo, hi []byte, level int) (int, error) {
+	if c.seen[id] {
 		return 0, errRevisited(id)
 	}
-	seen[id] = true
-	n, err := t.loadNode(id)
+	if level == maxDepth {
+		return 0, errTooDeep
+	}
+	c.seen[id] = true
+	n, err := c.t.loadNode(id)
 	if err != nil {
 		return 0, err
 	}
@@ -665,6 +690,12 @@ func (t *Tree) checkNode(id pager.PageID, lo, hi []byte, isRoot bool, seen map[p
 		}
 	}
 	if n.isLeaf {
+		// The walk meets the leaves from left to right, as the chain should.
+		if c.leaves > 0 && c.link != id {
+			return 0, fmt.Errorf("the leaf before page %d links to page %d", id, c.link)
+		}
+		c.leaves++
+		c.link = n.nextLeaf
 		return 1, nil
 	}
 	if len(n.children) != len(n.keys)+1 {
@@ -679,7 +710,7 @@ func (t *Tree) checkNode(id pager.PageID, lo, hi []byte, isRoot bool, seen map[p
 		if i < len(n.keys) {
 			chi = n.keys[i]
 		}
-		d, err := t.checkNode(childID, clo, chi, false, seen)
+		d, err := c.checkNode(childID, clo, chi, level+1)
 		if err != nil {
 			return 0, err
 		}

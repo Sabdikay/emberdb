@@ -939,3 +939,126 @@ func TestCheckRejectsLeafChainCycle(t *testing.T) {
 		})
 	}
 }
+
+// Lookups, scans and writes follow the same pointers as Check. On a damaged
+// tree they have to come to an end too, and say what is wrong.
+func TestDamagedTreeEndsEveryOperation(t *testing.T) {
+	leaf := func(next pager.PageID, keys ...string) *node {
+		n := &node{isLeaf: true, nextLeaf: next}
+		for _, k := range keys {
+			n.keys = append(n.keys, []byte(k))
+			n.values = append(n.values, []byte("v"))
+		}
+		return n
+	}
+	internal := func(keys []string, children ...pager.PageID) *node {
+		n := &node{children: children}
+		for _, k := range keys {
+			n.keys = append(n.keys, []byte(k))
+		}
+		return n
+	}
+	// A path of single children is not a circle, but no real tree is that deep.
+	var deep []*node
+	for i := 1; i < 200; i++ {
+		deep = append(deep, internal(nil, pager.PageID(i+1)))
+	}
+	deep = append(deep, leaf(0, "a"))
+
+	cases := []struct {
+		name  string
+		scans bool // only the leaf chain is broken, so only scans fail
+		nodes []*node
+	}{
+		{"page points at itself", false, []*node{internal(nil, 1)}},
+		{"two pages point at each other", false, []*node{internal(nil, 2), internal(nil, 1)}},
+		{"200 levels", false, deep},
+		{"leaf links to itself", true, []*node{leaf(1, "a", "b")}},
+		{"empty leaf links to itself", true, []*node{leaf(1)}},
+		{"leaf links to an internal page", true, []*node{internal([]string{"m"}, 2, 3), leaf(1, "a"), leaf(0, "x")}},
+		{"leaves in a circle", true, []*node{
+			internal([]string{"g", "n", "t"}, 2, 3, 4, 5), leaf(3, "a"), leaf(4, "g"), leaf(5, "n"), leaf(3, "t"),
+		}},
+		{"long way into a circle", true, []*node{
+			internal([]string{"b", "c", "d", "e", "f"}, 2, 3, 4, 5, 6, 7),
+			leaf(3, "a"), leaf(4, "b"), leaf(5, "c"), leaf(6, "d"), leaf(7, "e"), leaf(7, "f"),
+		}},
+	}
+	for _, tc := range cases {
+		ops := []struct {
+			name  string
+			scans bool
+			run   func(tr *Tree) error
+		}{
+			{"Search", false, func(tr *Tree) error { _, _, err := tr.Search([]byte("a")); return err }},
+			{"Insert", false, func(tr *Tree) error { return tr.Insert([]byte("a"), []byte("new")) }},
+			{"Delete", false, func(tr *Tree) error { _, err := tr.Delete([]byte("a")); return err }},
+			{"Scan", true, func(tr *Tree) error { return tr.Scan(func(k, v []byte) bool { return true }) }},
+			{"ScanFrom", true, func(tr *Tree) error { return tr.ScanFrom([]byte("c"), func(k, v []byte) bool { return true }) }},
+			{"Check", true, func(tr *Tree) error { return tr.Check() }},
+			{"Pages", false, func(tr *Tree) error { return tr.Pages(func(pager.PageID) error { return nil }) }},
+		}
+		for _, op := range ops {
+			t.Run(tc.name+"/"+op.name, func(t *testing.T) {
+				tr, g := brokenTree(t, tc.nodes...)
+				if tc.scans && !op.scans {
+					if err := op.run(tr); err != nil {
+						t.Fatalf("%s does not use the leaf chain, but failed: %v", op.name, err)
+					}
+					return
+				}
+				expectWalkError(t, op.name, g, func() error { return op.run(tr) })
+			})
+		}
+	}
+}
+
+// A chain that passes over a leaf hides its keys from every scan, and nothing
+// else about the tree looks wrong.
+func TestCheckRejectsWrongLeafLinks(t *testing.T) {
+	leaf := func(next pager.PageID, key string) *node {
+		return &node{isLeaf: true, nextLeaf: next, keys: [][]byte{[]byte(key)}, values: [][]byte{[]byte("v")}}
+	}
+	root := &node{keys: [][]byte{[]byte("g"), []byte("n")}, children: []pager.PageID{2, 3, 4}}
+	for _, c := range []struct {
+		name  string
+		nodes []*node
+		ok    bool
+	}{
+		{"in order", []*node{root, leaf(3, "a"), leaf(4, "g"), leaf(0, "n")}, true},
+		{"skips the middle leaf", []*node{root, leaf(4, "a"), leaf(4, "g"), leaf(0, "n")}, false},
+		{"ends early", []*node{root, leaf(3, "a"), leaf(0, "g"), leaf(0, "n")}, false},
+		{"goes on after the last leaf", []*node{root, leaf(3, "a"), leaf(4, "g"), leaf(9, "n")}, false},
+	} {
+		tr, _ := brokenTree(t, c.nodes...)
+		if err := tr.Check(); (err == nil) != c.ok {
+			t.Errorf("%s: Check = %v", c.name, err)
+		}
+	}
+}
+
+// A delete that leaves a page nearly empty turns to the pages next to it. In
+// a damaged tree one of them can be of the other kind.
+func TestDeleteNextToWrongKindOfPage(t *testing.T) {
+	leaf := func(keys ...string) *node {
+		n := &node{isLeaf: true}
+		for _, k := range keys {
+			n.keys = append(n.keys, []byte(k))
+			n.values = append(n.values, []byte("v"))
+		}
+		return n
+	}
+	internal := func(key string, children ...pager.PageID) *node {
+		return &node{keys: [][]byte{[]byte(key)}, children: children}
+	}
+	for _, c := range []struct {
+		name, key string
+		nodes     []*node
+	}{
+		{"on the right", "a", []*node{internal("m", 2, 3), leaf("a", "b"), internal("t", 4, 5), leaf("n"), leaf("u")}},
+		{"on the left", "n", []*node{internal("m", 2, 3), internal("c", 4, 5), leaf("n", "o"), leaf("a"), leaf("d")}},
+	} {
+		tr, g := brokenTree(t, c.nodes...)
+		expectWalkError(t, c.name, g, func() error { _, err := tr.Delete([]byte(c.key)); return err })
+	}
+}

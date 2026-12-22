@@ -293,8 +293,8 @@ checker. `Tree.Check` walks the whole tree and verifies that:
 - every key lies within the bounds set by the separators above it, with the
   lower bound inclusive and the upper bound exclusive;
 - every internal node has one more child than it has keys;
-- every leaf is at the same depth;
-- the leaf chain visits all keys in strictly increasing order.
+- every leaf is at the same depth, and no page is reached twice;
+- the leaf chain links every leaf to the one after it, so a scan misses none.
 
 The checker had a bug of its own at first. Its upper bound was inclusive, so it
 accepted a tree with a key equal to the separator on the left side of it. A
