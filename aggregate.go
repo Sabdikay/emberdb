@@ -29,6 +29,7 @@ var functions = map[string]function{
 	"length":   {args: 1},
 	"lower":    {args: 1},
 	"upper":    {args: 1},
+	"instr":    {args: 2},
 	"abs":      {args: 1},
 	"coalesce": {args: 1, atLeast: true},
 }
@@ -69,6 +70,9 @@ func checkExpr(e sql.Expr, place string, inAggregate bool) error {
 			if f.atLeast {
 				return fmt.Errorf("%s takes at least one argument", c.Name)
 			}
+			if f.args == 2 {
+				return fmt.Errorf("%s takes two arguments", c.Name)
+			}
 			return fmt.Errorf("%s takes one argument", c.Name)
 		}
 		if f.aggregate {
@@ -107,6 +111,25 @@ func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 		return nil, err
 	}
 	switch c.Name {
+	case "instr":
+		y, err := eval(c.Args[1], en)
+		if err != nil || y == nil {
+			return nil, err
+		}
+		s, ok := x.(string)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply instr to %s", typeName(x))
+		}
+		part, ok := y.(string)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply instr to %s", typeName(y))
+		}
+		i := strings.Index(s, part)
+		if i < 0 {
+			return int64(0), nil
+		}
+		// Index returns a byte offset; SQL positions count characters from 1.
+		return int64(utf8.RuneCountInString(s[:i])) + 1, nil
 	case "length", "lower", "upper":
 		s, ok := x.(string)
 		if !ok {

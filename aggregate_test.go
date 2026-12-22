@@ -117,6 +117,22 @@ func TestAggregateErrors(t *testing.T) {
 	})
 }
 
+func TestInstr(t *testing.T) {
+	d, _ := openSQL(t)
+	checkQueries(t, d, []struct{ q, want string }{
+		{"SELECT instr('banana', 'an'), instr('banana', 'AN')", "2|0"},
+		{"SELECT instr('\u00e9\U0001f34eabc', 'ab'), instr('caf\u00e9', '\u00e9')", "3|4"},
+		{"SELECT instr('a', ''), instr('', ''), instr('', 'a')", "1|1|0"},
+		{"SELECT instr(NULL, 'a'), instr('a', NULL), instr(1, NULL)", "NULL|NULL|NULL"},
+	})
+	checkErrors(t, d, []struct{ q, want string }{
+		{"SELECT instr(1, 'a')", "cannot apply instr to INTEGER"},
+		{"SELECT instr('a', 1)", "cannot apply instr to INTEGER"},
+		{"SELECT instr('a')", "instr takes two arguments"},
+		{"SELECT instr('a', 'b', 'c')", "instr takes two arguments"},
+	})
+}
+
 func TestScalarFunctions(t *testing.T) {
 	d, _ := openSQL(t)
 	checkQueries(t, d, []struct{ q, want string }{

@@ -79,7 +79,9 @@ Each layer comes with an article that walks through its code:
   rows at once), `SELECT` with `WHERE`, `ORDER BY`, `LIMIT` and `OFFSET`,
   `UPDATE`, `DELETE`, `EXPLAIN`
 - `count`, `sum`, `min` and `max`, with `GROUP BY` and `HAVING`, and the
-  functions `length`, `lower`, `upper`, `abs` and `coalesce`
+  functions `length`, `lower`, `upper`, `instr`, `abs` and `coalesce`.
+  `instr(text, part)` gives the first matching character position (starting
+  at 1), or 0 if there is no match.
 - `CREATE [UNIQUE] INDEX` and `DROP INDEX`, on one column
 - `BEGIN`, `COMMIT` and `ROLLBACK` on a `Conn`; outside a transaction every
   statement commits on its own
