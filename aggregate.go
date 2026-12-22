@@ -30,6 +30,7 @@ var functions = map[string]function{
 	"lower":    {args: 1},
 	"upper":    {args: 1},
 	"instr":    {args: 2},
+	"replace":  {args: 3},
 	"abs":      {args: 1},
 	"coalesce": {args: 1, atLeast: true},
 }
@@ -70,8 +71,11 @@ func checkExpr(e sql.Expr, place string, inAggregate bool) error {
 			if f.atLeast {
 				return fmt.Errorf("%s takes at least one argument", c.Name)
 			}
-			if f.args == 2 {
+			switch f.args {
+			case 2:
 				return fmt.Errorf("%s takes two arguments", c.Name)
+			case 3:
+				return fmt.Errorf("%s takes three arguments", c.Name)
 			}
 			return fmt.Errorf("%s takes one argument", c.Name)
 		}
@@ -137,6 +141,23 @@ func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 		}
 		// Index returns a byte offset; SQL positions count characters from 1.
 		return int64(utf8.RuneCountInString(s[:i])) + 1, nil
+	case "replace":
+		s, ok := x.(string)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply replace to %s", typeName(x))
+		}
+		from, ok := args[1].(string)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply replace to %s", typeName(args[1]))
+		}
+		to, ok := args[2].(string)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply replace to %s", typeName(args[2]))
+		}
+		if from == "" {
+			return s, nil
+		}
+		return strings.ReplaceAll(s, from, to), nil
 	case "length", "lower", "upper":
 		s, ok := x.(string)
 		if !ok {
