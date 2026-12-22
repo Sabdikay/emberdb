@@ -25,7 +25,7 @@ type File interface {
 	Close() error
 }
 
-// FS opens files and makes new directory entries durable.
+// FS opens and removes files, and makes new directory entries durable.
 type FS interface {
 	// OpenFile opens name for reading and writing, creating it if it does not
 	// exist. created reports whether the file was created by this call.
@@ -33,6 +33,9 @@ type FS interface {
 	// SyncDir makes the creation of files in dir durable. Without it a crash
 	// can lose a newly created file even if its contents were synced.
 	SyncDir(dir string) error
+	// Remove deletes the file name. Close it first: Windows does not delete an
+	// open file.
+	Remove(name string) error
 }
 
 // OS is the file system of the operating system.

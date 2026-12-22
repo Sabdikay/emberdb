@@ -142,6 +142,9 @@ func TestStaleWALWithDeletedDatabaseRefused(t *testing.T) {
 	if _, err := Open(memPath, &o); !errors.Is(err, ErrWALMismatch) {
 		t.Fatalf("Open of an empty file with a stale log = %v, want ErrWALMismatch", err)
 	}
+	if _, ok := r.ReadFile(walPath); !ok {
+		t.Fatal("failed Open removed a log that was already there")
+	}
 }
 
 func TestFreshWALRebuildsDeletedNewDatabase(t *testing.T) {
@@ -264,6 +267,54 @@ func TestOpenRejectsForeignFile(t *testing.T) {
 	}
 	if got, _ := fs.ReadFile(memPath); !bytes.Equal(got, text) {
 		t.Fatal("Open changed a file it refused")
+	}
+	if _, ok := fs.ReadFile(walPath); ok {
+		t.Fatal("failed Open left a log behind")
+	}
+}
+
+// TestFailedOpenKeepsAnOldLog checks that a failed Open does not touch a log
+// that was there before it, not even an empty one.
+func TestFailedOpenKeepsAnOldLog(t *testing.T) {
+	fs := crashfs.New()
+	fs.WriteFile(memPath, []byte("not a database"))
+	fs.WriteFile(walPath, nil)
+	if _, err := Open(memPath, &Options{FS: fs}); err == nil {
+		t.Fatal("Open accepted a text file")
+	}
+	if _, ok := fs.ReadFile(walPath); !ok {
+		t.Fatal("failed Open removed a log that was already there")
+	}
+}
+
+// TestFailedCreationCanBeRepeated lets every operation of an Open that creates
+// a database fail once. The next Open has to work with what is left. That is no
+// log at all, unless the failed Open had something in it.
+func TestFailedCreationCanBeRepeated(t *testing.T) {
+	for _, checkpointSize := range []int64{0, 1} {
+		n := 1
+		for ; ; n++ {
+			fs, ops := crashfs.New(), 0
+			o := Options{FS: fs, CheckpointSize: checkpointSize}
+			fs.FailWhen(func(crashfs.Op) bool { ops++; return ops == n }, errors.New("disk trouble"))
+			d, err := Open(memPath, &o)
+			if err == nil {
+				d.Close()
+				break
+			}
+			if log, ok := fs.ReadFile(walPath); ok && len(log) <= wal.HeaderSize {
+				t.Errorf("checkpoint size %d, operation %d: a log of %d bytes is left behind", checkpointSize, n, len(log))
+			}
+			d, err = Open(memPath, &o)
+			if err != nil {
+				t.Errorf("checkpoint size %d, operation %d: the next Open = %v", checkpointSize, n, err)
+				continue
+			}
+			d.Close()
+		}
+		if n < 5 {
+			t.Errorf("checkpoint size %d: only %d operations failed", checkpointSize, n-1)
+		}
 	}
 }
 

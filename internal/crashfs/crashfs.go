@@ -32,6 +32,7 @@ const (
 	OpTruncate
 	OpSync
 	OpSyncDir
+	OpRemove
 )
 
 // Op describes one file operation. Name is the file path, or the directory for
@@ -230,8 +231,14 @@ func (fs *FS) WriteFile(name string, data []byte) {
 	fs.files[name] = &file{durable: b, entryDurable: true, current: append([]byte(nil), b...)}
 }
 
-// Remove deletes name durably. It is a test helper.
-func (fs *FS) Remove(name string) { delete(fs.files, name) }
+// Remove deletes name. The file does not come back after a crash.
+func (fs *FS) Remove(name string) error {
+	if _, err := fs.begin(Op{Kind: OpRemove, Name: name}); err != nil {
+		return err
+	}
+	delete(fs.files, name)
+	return nil
+}
 
 // apply applies the change, keeping only the first n bytes of a write.
 func (c change) apply(b []byte, n int) []byte {
