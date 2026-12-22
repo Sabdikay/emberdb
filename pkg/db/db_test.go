@@ -325,7 +325,7 @@ func TestPageSizeComesFromFile(t *testing.T) {
 		t.Fatalf("reopened with page size %d, want 128 from the file", d.pageSize)
 	}
 	d.Close()
-	o := Options{PageSize: 256, fs: fs}
+	o := Options{PageSize: 256, FS: fs}
 	if _, err := Open(memPath, &o); err == nil {
 		t.Fatal("opening a 128-byte-page file with PageSize 256 should fail")
 	}
@@ -542,7 +542,7 @@ func TestPageSizeLimits(t *testing.T) {
 	}{
 		{63, false}, {64, true}, {pager.MaxPageSize, true}, {pager.MaxPageSize + 1, false}, {1 << 20, false},
 	} {
-		d, err := Open(memPath, &Options{PageSize: c.size, fs: crashfs.New()})
+		d, err := Open(memPath, &Options{PageSize: c.size, FS: crashfs.New()})
 		if (err == nil) != c.ok {
 			t.Fatalf("page size %d: Open = %v", c.size, err)
 		}

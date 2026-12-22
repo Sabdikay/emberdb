@@ -68,8 +68,12 @@ type Result struct {
 
 // Open opens the database at path, creating it if it does not exist. It fails
 // with ErrLocked while another DB, in this process or another, has it open.
-func Open(path string) (*DB, error) {
-	kv, err := db.Open(path, nil)
+func Open(path string) (*DB, error) { return OpenWith(path, nil) }
+
+// OpenWith is Open with options, such as the size of the page cache. A field
+// left at zero, or no options at all, means the default.
+func OpenWith(path string, opts *db.Options) (*DB, error) {
+	kv, err := db.Open(path, opts)
 	if err != nil {
 		return nil, err
 	}

@@ -27,7 +27,7 @@ var crashModels = []crashfs.Model{
 }
 
 func crashOptions(fs *crashfs.FS) *Options {
-	return &Options{PageSize: crashPageSize, CheckpointSize: crashCheckpointSize, fs: fs}
+	return &Options{PageSize: crashPageSize, CheckpointSize: crashCheckpointSize, FS: fs}
 }
 
 // crashRun is what a workload run tells the checker about the states a
@@ -232,7 +232,7 @@ func TestCrashInsideLargeCommit(t *testing.T) {
 	// run commits one key and then the large transaction, whose commit starts
 	// after the returned number of file operations.
 	run := func(fs *crashfs.FS) (before int, err error) {
-		d, err := Open(memPath, &Options{CheckpointSize: 1 << 30, fs: fs})
+		d, err := Open(memPath, &Options{CheckpointSize: 1 << 30, FS: fs})
 		if err != nil {
 			t.Fatal(err)
 		}

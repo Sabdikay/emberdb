@@ -10,7 +10,7 @@ import (
 func TestSecondOpenIsLocked(t *testing.T) {
 	d, fs := memDB(t, 128)
 	mustPut(t, d, "a", "1")
-	if d2, err := Open(memPath, &Options{fs: fs}); !errors.Is(err, ErrLocked) {
+	if d2, err := Open(memPath, &Options{FS: fs}); !errors.Is(err, ErrLocked) {
 		if err == nil {
 			d2.Close()
 		}
@@ -48,7 +48,7 @@ func TestFailedOpenReleasesLock(t *testing.T) {
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if d, err := Open(memPath, &Options{PageSize: 256, fs: fs}); err == nil {
+	if d, err := Open(memPath, &Options{PageSize: 256, FS: fs}); err == nil {
 		d.Close()
 		t.Fatal("Open with a different page size succeeded")
 	}

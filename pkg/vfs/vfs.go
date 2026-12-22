@@ -1,6 +1,7 @@
 // Package vfs is the thin file system layer the storage code runs on. It
-// exists so tests can swap the operating system for an in-memory file system
-// that simulates crashes and power loss.
+// exists so a database can live somewhere other than in the operating system's
+// files. The tests use that to run it on an in-memory file system that
+// simulates crashes and power loss.
 package vfs
 
 import "errors"

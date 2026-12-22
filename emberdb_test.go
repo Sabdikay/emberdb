@@ -4,11 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/retgere5/emberdb/internal/crashfs"
+	"github.com/retgere5/emberdb/pkg/db"
 )
 
 func openSQL(t *testing.T) (*DB, string) {
@@ -471,6 +475,61 @@ func TestParameterCountMessage(t *testing.T) {
 	d, _ := openSQL(t)
 	if got := execErr(d, "SELECT ?"); got != "statement needs 1 parameter, got 0" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+// TestOpenWith opens a SQL database in memory with small pages. The options
+// must arrive in package db: the files are in the given file system and not on
+// disk, and the page size is the one asked for.
+func TestOpenWith(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	fs := crashfs.New()
+	d, err := OpenWith(path, &db.Options{FS: fs, PageSize: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setupUsers(t, d)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := fs.ReadFile(path); !ok || len(b) == 0 {
+		t.Error("the database is not in the file system it was opened with")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the database is on disk too: Stat gives error %v", err)
+	}
+
+	if d, err := OpenWith(path, &db.Options{FS: fs, PageSize: 2048}); err == nil {
+		d.Close()
+		t.Error("a database with pages of 1024 bytes opened with 2048")
+	}
+	d, err = OpenWith(path, &db.Options{FS: fs, PageSize: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if got := query(t, d, "SELECT name FROM users WHERE id = 2"); got != "grace" {
+		t.Errorf("after reopening, user 2 is %q", got)
+	}
+}
+
+// TestOpenWithNil checks that no options means the defaults, as in Open.
+func TestOpenWithNil(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	d, err := OpenWith(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setupUsers(t, d)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if got := query(t, d, "SELECT count(*) FROM users"); got != "3" {
+		t.Errorf("Open finds %s users in the database OpenWith made, want 3", got)
 	}
 }
 

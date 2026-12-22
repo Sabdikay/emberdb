@@ -67,7 +67,7 @@ func TestOpenReportsAFailedCreation(t *testing.T) {
 	fs.FailWhen(isOp(crashfs.OpWrite, memPath), boom)
 	// A commit leaves its pages in the log; with a checkpoint after every
 	// commit, creating the database writes the file during Open.
-	o := Options{PageSize: 128, CheckpointSize: 1, fs: fs}
+	o := Options{PageSize: 128, CheckpointSize: 1, FS: fs}
 	if d, err := Open(memPath, &o); !errors.Is(err, boom) {
 		t.Fatalf("Open whose first write to the database file failed = (%v, %v), want the write error", d, err)
 	}
@@ -138,7 +138,7 @@ func TestStaleWALWithDeletedDatabaseRefused(t *testing.T) {
 	mustPut(t, d, "a", "1")
 	r := fs.Restart(keep) // crash without Close: the log still holds the Put
 	r.Remove(memPath)
-	o := Options{fs: r}
+	o := Options{FS: r}
 	if _, err := Open(memPath, &o); !errors.Is(err, ErrWALMismatch) {
 		t.Fatalf("Open of an empty file with a stale log = %v, want ErrWALMismatch", err)
 	}
@@ -171,7 +171,7 @@ func TestWALWithOtherPageSizeRefused(t *testing.T) {
 	b, fsB := memDB(t, 256)
 	b.Close()
 	fsB.WriteFile(walPath, walA)
-	o := Options{fs: fsB}
+	o := Options{FS: fsB}
 	if _, err := Open(memPath, &o); !errors.Is(err, ErrWALMismatch) {
 		t.Fatalf("Open with a log of another page size = %v, want ErrWALMismatch", err)
 	}
@@ -233,7 +233,7 @@ func TestCrashDuringRecoveryIsSafe(t *testing.T) {
 	mustPut(t, d, "b", "2")
 	r := fs.Restart(keep) // crash now: the log still holds every commit
 	r.CrashWhen(isOp(crashfs.OpWrite, memPath))
-	o := Options{fs: r}
+	o := Options{FS: r}
 	if _, err := Open(memPath, &o); !errors.Is(err, crashfs.ErrCrashed) {
 		t.Fatalf("Open that crashed during recovery = %v, want ErrCrashed", err)
 	}
@@ -258,7 +258,7 @@ func TestOpenRejectsForeignFile(t *testing.T) {
 	fs := crashfs.New()
 	text := bytes.Repeat([]byte("this is not a database. "), 200)[:4096]
 	fs.WriteFile(memPath, text)
-	o := Options{fs: fs}
+	o := Options{FS: fs}
 	if _, err := Open(memPath, &o); err == nil {
 		t.Fatal("Open accepted a text file")
 	}
@@ -274,7 +274,7 @@ func TestTrailingPartialPageWithoutWALFails(t *testing.T) {
 	b, _ := fs.ReadFile(memPath)
 	damaged := append(b, make([]byte, 10)...)
 	fs.WriteFile(memPath, damaged)
-	o := Options{fs: fs}
+	o := Options{FS: fs}
 	if _, err := Open(memPath, &o); err == nil {
 		t.Fatal("Open accepted a file with a partial page and nothing in the log to repair it")
 	}
@@ -343,7 +343,7 @@ func TestLogPastTheEndRefused(t *testing.T) {
 		if _, err := log.Append(frames); err != nil {
 			t.Fatal(err)
 		}
-		d, err := Open(memPath, &Options{fs: fs})
+		d, err := Open(memPath, &Options{FS: fs})
 		if c.ok {
 			if err != nil {
 				t.Fatalf("%s: Open = %v", c.name, err)

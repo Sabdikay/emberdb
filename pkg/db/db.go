@@ -75,8 +75,10 @@ type Options struct {
 	// transaction to end before they fail with ErrBusy (0 means
 	// DefaultBusyTimeout; a negative value waits for as long as it takes).
 	BusyTimeout time.Duration
-
-	fs vfs.FS // file system for tests; nil means vfs.OS
+	// FS is the file system the files live in (nil means vfs.OS, that of the
+	// operating system). A DB that several goroutines use needs one that is
+	// safe for concurrent use.
+	FS vfs.FS
 }
 
 // DB is an open database.
@@ -118,8 +120,8 @@ func Open(path string, opts *Options) (*DB, error) {
 	if opts != nil {
 		o = *opts
 	}
-	if o.fs == nil {
-		o.fs = vfs.OS
+	if o.FS == nil {
+		o.FS = vfs.OS
 	}
 	if o.PageSize != 0 && (o.PageSize < pager.MinPageSize || o.PageSize > pager.MaxPageSize) {
 		return nil, fmt.Errorf("emberdb: page size %d is not between %d and %d", o.PageSize, pager.MinPageSize, pager.MaxPageSize)
@@ -136,7 +138,7 @@ func Open(path string, opts *Options) (*DB, error) {
 	case o.CacheSize < 0:
 		o.CacheSize = 0
 	}
-	dbf, createdDB, err := o.fs.OpenFile(path)
+	dbf, createdDB, err := o.FS.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +152,7 @@ func Open(path string, opts *Options) (*DB, error) {
 		}
 		return nil, err
 	}
-	walf, createdWAL, err := o.fs.OpenFile(path + ".wal")
+	walf, createdWAL, err := o.FS.OpenFile(path + ".wal")
 	if err != nil {
 		dbf.Close()
 		return nil, err
@@ -166,7 +168,7 @@ func Open(path string, opts *Options) (*DB, error) {
 
 func open(o Options, path string, dbf, walf vfs.File, created bool) (*DB, error) {
 	if created {
-		if err := o.fs.SyncDir(filepath.Dir(path)); err != nil {
+		if err := o.FS.SyncDir(filepath.Dir(path)); err != nil {
 			return nil, err
 		}
 	}

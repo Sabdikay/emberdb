@@ -15,7 +15,7 @@ const memPath = "test.db"
 // openTest opens path on fs with o and fails the test on error.
 func openTest(t *testing.T, fs vfs.FS, path string, o Options) *DB {
 	t.Helper()
-	o.fs = fs
+	o.FS = fs
 	d, err := Open(path, &o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

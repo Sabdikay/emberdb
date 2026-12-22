@@ -97,7 +97,8 @@ Each layer comes with an article that walks through its code:
 - `?` placeholders for values, so user input never has to be pasted into SQL
 - Lookups and range scans on the primary key and on indexed columns,
   including `IN` and `BETWEEN`; other conditions scan the table
-- A cache of the pages used last, 8 MB of them by default
+- A cache of the pages used last, 8 MB of them by default; `OpenWith` takes
+  this and other options
 - Crash safety: a write-ahead log of full page images, recovery on open,
   checkpoints, and a free list that reuses the pages deletes give back
 - An interactive shell with `.tables` and `.schema`

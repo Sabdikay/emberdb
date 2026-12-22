@@ -13,7 +13,7 @@ import (
 func damagedFiles(t testing.TB) (file, log []byte) {
 	t.Helper()
 	fs := crashfs.New()
-	d, err := Open(memPath, &Options{PageSize: 128, CheckpointSize: 1 << 30, fs: fs})
+	d, err := Open(memPath, &Options{PageSize: 128, CheckpointSize: 1 << 30, FS: fs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func FuzzDamagedFile(f *testing.F) {
 		if withLog {
 			fs.WriteFile(memPath+".wal", log)
 		}
-		d, err := Open(memPath, &Options{fs: fs})
+		d, err := Open(memPath, &Options{FS: fs})
 		if err != nil {
 			return
 		}
