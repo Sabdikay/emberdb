@@ -151,6 +151,33 @@ func TestReplace(t *testing.T) {
 	})
 }
 
+// Calls of replace inside each other multiply the length of a text. The first
+// statement here has 439 bytes, and without a limit it asks for 10 million GB.
+func TestReplaceGrowth(t *testing.T) {
+	d, _ := openSQL(t)
+	const tooLong = "replace makes the text too long (more than 1048576 bytes added)"
+	nested := "'aaaaaaaaaa'"
+	for i := 0; i < 4; i++ {
+		nested = "replace(" + nested + ", 'a', " + nested + ")"
+	}
+	if got := execErr(d, "SELECT "+nested); got != tooLong {
+		t.Errorf("nested calls: %s", got)
+	}
+
+	// The limit is on what one call adds, not on the length of the text.
+	const q = "SELECT length(replace(?, 'a', ?))"
+	text := strings.Repeat("a", 1<<20)
+	if got := query(t, d, q, text, "aa"); got != "2097152" {
+		t.Errorf("length after adding as much as allowed = %s", got)
+	}
+	if got := execErr(d, q, text+"a", "aa"); got != tooLong {
+		t.Errorf("adding one byte more: %s", got)
+	}
+	if got := query(t, d, q, text+text, "b"); got != "2097152" {
+		t.Errorf("length of a long text that does not grow = %s", got)
+	}
+}
+
 func TestScalarFunctions(t *testing.T) {
 	d, _ := openSQL(t)
 	checkQueries(t, d, []struct{ q, want string }{
