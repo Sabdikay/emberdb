@@ -35,6 +35,11 @@ var functions = map[string]function{
 	"coalesce": {args: 1, atLeast: true},
 }
 
+// maxGrowth caps how many bytes one call of replace can add to a text. Calls
+// inside each other multiply its length, so without a cap a short statement
+// could ask for more memory than there is.
+const maxGrowth = 1 << 20
+
 func isAggregate(e sql.Expr) bool {
 	c, ok := e.(*sql.FuncCall)
 	return ok && functions[c.Name].aggregate
@@ -156,6 +161,9 @@ func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 		}
 		if from == "" {
 			return s, nil
+		}
+		if add := len(to) - len(from); add > 0 && strings.Count(s, from) > maxGrowth/add {
+			return nil, fmt.Errorf("replace makes the text too long (more than %d bytes added)", maxGrowth)
 		}
 		return strings.ReplaceAll(s, from, to), nil
 	case "length", "lower", "upper":
