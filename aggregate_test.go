@@ -133,6 +133,33 @@ func TestInstr(t *testing.T) {
 	})
 }
 
+func TestSubstr(t *testing.T) {
+	d, _ := openSQL(t)
+	checkQueries(t, d, []struct{ q, want string }{
+		{"SELECT substr('abcd', 2), substr('abcd', 2, 2), substr('abcd', 9)", "bcd|bc|"},
+		// As in SQLite, position zero is just before the first character.
+		{"SELECT substr('abcd', 0), substr('abcd', 0, 1), substr('abcd', 0, 3)", "abcd||ab"},
+		{"SELECT substr('abcd', -2), substr('abcd', -6, 3), substr('abcd', -6, 2)", "cd|a|"},
+		// A negative count selects characters before the requested position.
+		{"SELECT substr('abcd', 3, -9), substr('abcd', -1, -2), substr('abcd', 6, -2)", "ab|bc|d"},
+		{"SELECT substr('ab', 1, 0), substr('', 1, 4), substr('ab', 0, -1)", "||"},
+		{"SELECT substr('x\u00e9\U0001f34ez', 2, 2), substr('x\u00e9\U0001f34ez', -2, 1)", "\u00e9\U0001f34e|\U0001f34e"},
+		{"SELECT substr(NULL, 1), substr(1, NULL), substr('a', 'x', NULL)", "NULL|NULL|NULL"},
+		{"SELECT substr('abcd', 2, 9223372036854775807), substr('abcd', 5, -9223372036854775807-1)", "bcd|abcd"},
+		// With no count, the rest of the text is unbounded, not MaxInt64 long.
+		{"SELECT substr('abcd', -9223372036854775807-1), substr('abcd', -9223372036854775807-1, 9223372036854775807)", "abcd|abc"},
+		{"SELECT substr('x', -9223372036854775807-1), substr('x', -9223372036854775807-1, 9223372036854775807)", "x|"},
+		{"SELECT substr('abcd', 9223372036854775807), substr('abcd', -9223372036854775807-1, 1)", "|"},
+	})
+	checkErrors(t, d, []struct{ q, want string }{
+		{"SELECT substr(1, 1)", "cannot apply substr to INTEGER"},
+		{"SELECT substr('x', '1')", "cannot apply substr to TEXT"},
+		{"SELECT substr('x', 1, '1')", "cannot apply substr to TEXT"},
+		{"SELECT substr('x')", "substr takes two or three arguments"},
+		{"SELECT substr('x', 1, 2, 3)", "substr takes two or three arguments"},
+	})
+}
+
 func TestReplace(t *testing.T) {
 	d, _ := openSQL(t)
 	checkQueries(t, d, []struct{ q, want string }{
