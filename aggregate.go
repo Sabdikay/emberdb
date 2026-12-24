@@ -11,28 +11,28 @@ import (
 	"github.com/retgere5/emberdb/pkg/sql"
 )
 
-// function describes a function emberdb knows: how many arguments it takes
-// (at least that many when atLeast is set), and whether it is an aggregate,
-// computed over many rows rather than one.
+// function describes a function emberdb knows: the range of argument counts
+// it accepts (no upper bound when maxArgs is zero), and whether it is an
+// aggregate, computed over many rows rather than one.
 type function struct {
-	args      int
-	atLeast   bool
-	aggregate bool
+	minArgs, maxArgs int
+	aggregate        bool
 }
 
 var functions = map[string]function{
-	"count": {args: 1, aggregate: true},
-	"sum":   {args: 1, aggregate: true},
-	"min":   {args: 1, aggregate: true},
-	"max":   {args: 1, aggregate: true},
+	"count": {minArgs: 1, maxArgs: 1, aggregate: true},
+	"sum":   {minArgs: 1, maxArgs: 1, aggregate: true},
+	"min":   {minArgs: 1, maxArgs: 1, aggregate: true},
+	"max":   {minArgs: 1, maxArgs: 1, aggregate: true},
 
-	"length":   {args: 1},
-	"lower":    {args: 1},
-	"upper":    {args: 1},
-	"instr":    {args: 2},
-	"replace":  {args: 3},
-	"abs":      {args: 1},
-	"coalesce": {args: 1, atLeast: true},
+	"length":   {minArgs: 1, maxArgs: 1},
+	"lower":    {minArgs: 1, maxArgs: 1},
+	"upper":    {minArgs: 1, maxArgs: 1},
+	"instr":    {minArgs: 2, maxArgs: 2},
+	"replace":  {minArgs: 3, maxArgs: 3},
+	"substr":   {minArgs: 2, maxArgs: 3},
+	"abs":      {minArgs: 1, maxArgs: 1},
+	"coalesce": {minArgs: 1},
 }
 
 // maxGrowth caps how many bytes one call of replace can add to a text. Calls
@@ -72,11 +72,14 @@ func checkExpr(e sql.Expr, place string, inAggregate bool) error {
 		case c.Star:
 		case c.Name == "count" && len(c.Args) != 1:
 			return errors.New("count takes one argument, or *")
-		case len(c.Args) < f.args || !f.atLeast && len(c.Args) > f.args:
-			if f.atLeast {
+		case len(c.Args) < f.minArgs || f.maxArgs != 0 && len(c.Args) > f.maxArgs:
+			if f.maxArgs == 0 {
 				return fmt.Errorf("%s takes at least one argument", c.Name)
 			}
-			switch f.args {
+			if f.minArgs != f.maxArgs {
+				return fmt.Errorf("%s takes two or three arguments", c.Name)
+			}
+			switch f.minArgs {
 			case 2:
 				return fmt.Errorf("%s takes two arguments", c.Name)
 			case 3:
@@ -146,6 +149,23 @@ func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 		}
 		// Index returns a byte offset; SQL positions count characters from 1.
 		return int64(utf8.RuneCountInString(s[:i])) + 1, nil
+	case "substr":
+		s, ok := x.(string)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply substr to %s", typeName(x))
+		}
+		start, ok := args[1].(int64)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply substr to %s", typeName(args[1]))
+		}
+		if len(args) == 2 {
+			return substr(s, start), nil
+		}
+		count, ok := args[2].(int64)
+		if !ok {
+			return nil, fmt.Errorf("cannot apply substr to %s", typeName(args[2]))
+		}
+		return substr(s, start, count), nil
 	case "replace":
 		s, ok := x.(string)
 		if !ok {
@@ -192,6 +212,48 @@ func evalScalar(c *sql.FuncCall, en *env) (interface{}, error) {
 		return n, nil
 	}
 	return nil, fmt.Errorf("no such function: %s", c.Name)
+}
+
+// substr counts characters from 1, or from the right when start is negative.
+func substr(s string, start int64, length ...int64) string {
+	if start < 0 {
+		start += int64(utf8.RuneCountInString(s))
+	} else {
+		start-- // zero is one position before the text
+	}
+	if len(length) == 0 {
+		return s[byteOffset(s, max(int64(0), start)):]
+	}
+	count := length[0]
+	if count < 0 {
+		// Take the characters preceding start. Clip before subtracting so
+		// even the most negative INTEGER need not be negated.
+		if start <= 0 {
+			return ""
+		}
+		end := start
+		start = max(int64(0), start+count)
+		count = end - start
+	} else if start < 0 {
+		count += start
+		start = 0
+	}
+	if count <= 0 {
+		return ""
+	}
+	tail := s[byteOffset(s, start):]
+	return tail[:byteOffset(tail, count)]
+}
+
+// byteOffset skips up to n characters without allocating a rune slice.
+func byteOffset(s string, n int64) int {
+	for i := range s {
+		if n == 0 {
+			return i
+		}
+		n--
+	}
+	return len(s)
 }
 
 // isAggregateQuery reports whether a SELECT works on groups of rows: it has
